@@ -475,6 +475,7 @@
     if (st.kind === "meeting") return drawMeeting(first);
     if (st.kind === "sync") return drawSync(first);
     if (st.kind === "voice") return drawVoice();
+    if (st.kind === "look") return drawLook();
     const t = todayS();
     const nextMon = addDaysS(t, ((8 - parseYmd(t).getDay()) % 7) || 7);
     const dueOpts = [["", "None"], [t, "Today"], [addDaysS(t, 1), "Tomorrow"], [nextMon, "Next Mon"]];
@@ -542,6 +543,7 @@
       const act = a.dataset.sact;
       if (act.indexOf("sy-") === 0) { syncAct(act, a); return; }
       if (act.indexOf("vo-") === 0) { voiceAct(act, a); return; }
+      if (act.indexOf("lk-") === 0) { lookAct(act, a); return; }
       if (act === "close") closeSheet();
       else if (act === "open-meeting") openMeeting(sheetState.meetingId);
       else if (act === "copy") { readSheetInputs(); copyText(meetingText(meetingFields(sheetState))).then((ok) => toast(ok ? "Copied. Paste it into Claude for a recap." : "Couldn't copy on this device.")); }
@@ -2032,17 +2034,87 @@
     const t = THEMES.find((x) => x.id === id) || THEMES[0];
     if (t.id === "copper") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", t.id);
     $("#theme-name").textContent = t.name;
-    $("#theme-btn").setAttribute("aria-label", "Theme: " + t.name.toLowerCase() + ". Tap to change.");
+    $("#theme-btn").setAttribute("aria-label", "Look: " + t.name.toLowerCase() + " theme. Tap to change the color or background.");
     document.querySelector('meta[name="theme-color"]').setAttribute("content", t.color);
     store.set("cc-theme", t.id);
     coreColor = null; // core picks up the new color
   }
-  $("#theme-btn").addEventListener("click", () => {
-    const cur = store.get("cc-theme") || "copper";
-    const i = THEMES.findIndex((x) => x.id === cur);
-    setTheme(THEMES[(i + 1) % THEMES.length].id);
-    toast("Theme: " + THEMES[(i + 1) % THEMES.length].name);
+  $("#theme-btn").addEventListener("click", () => { sheetState = { kind: "look" }; drawSheet(true); });
+
+  /* ---------- Look: background picture + glass panels (saved on this device) ----------
+     The built-in pictures are original art made for this app. "My photo" is shrunk and
+     kept in this device's storage (IndexedDB); it is never uploaded or put in the code. */
+  const BGS = [
+    { id: "none", name: "None" },
+    { id: "city", name: "City night" },
+    { id: "ops", name: "Ops room" },
+    { id: "lounge", name: "Lounge" },
+    { id: "mine", name: "My photo" },
+  ];
+  const GLASS = [["clear", "Clear"], ["frosted", "Frosted"], ["dark", "Dark"]];
+  let bgUrl = null;
+  const idb = (mode, fn) => new Promise((res, rej) => {
+    if (!window.indexedDB) return rej(new Error("no storage"));
+    const o = indexedDB.open("cc-media", 1);
+    o.onupgradeneeded = () => o.result.createObjectStore("files");
+    o.onerror = () => rej(o.error);
+    o.onsuccess = () => { const tx = o.result.transaction("files", mode), r = fn(tx.objectStore("files")); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); };
   });
+  function applyBg() {
+    const id = store.get("cc-bg") || "city", root = document.documentElement, layer = $("#bg-layer");
+    root.dataset.glass = store.get("cc-glass") || "frosted";
+    const show = (url) => { if (!layer) return; layer.style.backgroundImage = `url("${url}")`; root.dataset.bg = id; };
+    if (id === "none") { delete root.dataset.bg; if (layer) layer.style.backgroundImage = ""; return; }
+    if (id !== "mine") return show(`assets/bg/bg-${id}.jpg`);
+    idb("readonly", (st) => st.get("bg")).then((blob) => {
+      if (!blob) { store.set("cc-bg", "city"); return applyBg(); }
+      if (bgUrl) URL.revokeObjectURL(bgUrl); bgUrl = URL.createObjectURL(blob); show(bgUrl);
+    }).catch(() => { delete root.dataset.bg; });
+  }
+  async function savePhoto(file) {
+    const img = await new Promise((res, rej) => { const i = new Image(), u = URL.createObjectURL(file); i.onload = () => { URL.revokeObjectURL(u); res(i); }; i.onerror = () => rej(new Error("bad image")); i.src = u; });
+    const k = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight)), cv = document.createElement("canvas");
+    cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    const blob = await new Promise((res) => cv.toBlob(res, "image/jpeg", 0.82));
+    await idb("readwrite", (st) => st.put(blob, "bg"));
+  }
+  function drawLook() {
+    const bg = store.get("cc-bg") || "city", gl = store.get("cc-glass") || "frosted", th = store.get("cc-theme") || "copper";
+    $("#sheet-root").innerHTML = `<div class="sheet-backdrop" data-sact="close"></div>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <div class="sheet-grip" aria-hidden="true"></div>
+        <div class="p-head"><h2 class="p-title" id="sheet-title">Look</h2><button type="button" class="icon-btn" data-sact="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <div class="frow"><span class="flabel">Color</span><div class="dchips">${THEMES.map((t) => `<button type="button" class="dchip" data-sact="lk-theme" data-v="${t.id}" aria-pressed="${th === t.id}">${t.name}</button>`).join("")}</div></div>
+        <span class="flabel">Background</span>
+        <div class="lk-bgs">${BGS.map((b) => `<button type="button" class="lk-bg" data-sact="lk-bg" data-v="${b.id}" aria-pressed="${bg === b.id}">
+          <span class="lk-th lk-${b.id}"${b.id !== "none" && b.id !== "mine" ? ` style="background-image:url('assets/bg/bg-${b.id}-s.jpg')"` : ""}>${b.id === "mine" ? "+" : ""}</span><span class="lk-n">${b.name}</span></button>`).join("")}</div>
+        <input type="file" id="lk-file" accept="image/*" hidden>
+        ${bg === "mine" ? `<p class="hint">Your photo is saved on this device only. Each device keeps its own. <button type="button" class="linkbtn" data-sact="lk-change">Change photo</button></p>` : ""}
+        <div class="frow"><span class="flabel">Glass</span><div class="dchips">${GLASS.map(([v, l]) => `<button type="button" class="dchip" data-sact="lk-glass" data-v="${v}" aria-pressed="${gl === v}"${bg === "none" ? " disabled" : ""}>${l}</button>`).join("")}</div></div>
+        <p class="hint">Clear shows the most picture. Dark is easiest to read in bright light.</p>
+        <div class="sheet-actions"><span class="grow"></span><button type="button" class="btn primary" data-sact="close">Done</button></div>
+      </div>`;
+    document.body.classList.add("sheet-open");
+    const f = $("#lk-file");
+    if (f) f.addEventListener("change", async () => {
+      const file = f.files && f.files[0]; if (!file) return;
+      try { await savePhoto(file); store.set("cc-bg", "mine"); applyBg(); drawSheet(); toast("Background set"); }
+      catch (err) { toast("Couldn't use that picture. Try a JPEG or PNG."); }
+    });
+  }
+  function lookAct(act, el) {
+    if (act === "lk-theme") { setTheme(el.dataset.v); drawSheet(); }
+    else if (act === "lk-glass") { store.set("cc-glass", el.dataset.v); applyBg(); drawSheet(); }
+    else if (act === "lk-change") $("#lk-file").click();
+    else if (act === "lk-bg") {
+      if (el.dataset.v === "mine") {
+        idb("readonly", (st) => st.get("bg")).then((blob) => { if (blob) { store.set("cc-bg", "mine"); applyBg(); drawSheet(); } else $("#lk-file").click(); }).catch(() => $("#lk-file").click());
+        return;
+      }
+      store.set("cc-bg", el.dataset.v); applyBg(); drawSheet();
+    }
+  }
 
   /* ---------- CORE voice briefing (built-in device voice, works offline) ----------
      The device voice doesn't share its sound wave, so the sphere follows each spoken
@@ -2241,6 +2313,7 @@
   let lastW = window.innerWidth;
   window.addEventListener("resize", () => { if (window.innerWidth === lastW) return; lastW = window.innerWidth; coreNet = null; startCore(); });
   setTheme(store.get("cc-theme") || "copper");
+  applyBg();
 
   /* ---------- live clock ---------- */
   let lastMinute = -1, snapDay = null;

@@ -868,3 +868,27 @@ button.sys-item:focus-visible{outline:2px solid var(--accent);outline-offset:2px
 .panel.stretched{display:flex;flex-direction:column}
 .panel.stretched > :not(.p-head){margin-top:auto;margin-bottom:auto}
 .panel.stretched > :not(.p-head) ~ :not(.p-head){margin-top:0}
+
+/* ---------- Look: background picture behind glass panels ---------- */
+#bg-layer{position:fixed;inset:0;z-index:-1;display:none;background:center/cover no-repeat;pointer-events:none}
+#bg-layer::after{content:"";position:absolute;inset:0;
+  background:radial-gradient(120% 80% at 50% 0%,rgba(var(--accent-rgb),.10),transparent 60%),
+    linear-gradient(180deg,color-mix(in srgb,var(--bg) var(--bg-dim-top),transparent),color-mix(in srgb,var(--bg) var(--bg-dim-bot),transparent))}
+html[data-bg] #bg-layer{display:block}
+html[data-bg]{--glass-mix:58%;--glass-blur:18px;--bg-dim-top:30%;--bg-dim-bot:55%}
+html[data-bg][data-glass="clear"]{--glass-mix:38%;--glass-blur:12px;--bg-dim-top:22%;--bg-dim-bot:45%}
+html[data-bg][data-glass="dark"]{--glass-mix:80%;--glass-blur:24px;--bg-dim-top:40%;--bg-dim-bot:65%}
+html[data-bg] body{background:var(--bg)}
+html[data-bg] .panel,html[data-bg] .kpi{
+  background:linear-gradient(155deg,rgba(255,255,255,.09),rgba(255,255,255,.015) 42%),color-mix(in srgb,var(--panel-solid) var(--glass-mix),transparent);
+  backdrop-filter:blur(var(--glass-blur)) saturate(140%);-webkit-backdrop-filter:blur(var(--glass-blur)) saturate(140%);
+  border-color:color-mix(in srgb,var(--line) 70%,rgba(255,255,255,.14))}
+html[data-bg] .notice{background:color-mix(in srgb,var(--bg) 60%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.lk-bgs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:8px 0 12px}
+.lk-bg{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:5px;align-items:center;min-width:0}
+.lk-th{display:grid;place-items:center;width:100%;aspect-ratio:1;border-radius:10px;border:1px solid var(--line);background:center/cover no-repeat var(--panel-solid);font-size:26px;color:var(--accent)}
+.lk-none{background:repeating-linear-gradient(45deg,transparent 0 8px,rgba(var(--accent-rgb),.08) 8px 9px),var(--bg)}
+.lk-bg[aria-pressed="true"] .lk-th{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent),var(--glow)}
+.lk-bg:focus-visible .lk-th{outline:2px solid var(--accent);outline-offset:2px}
+.lk-n{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-align:center;line-height:1.2}
+.lk-bg[aria-pressed="true"] .lk-n{color:var(--accent)}

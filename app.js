@@ -292,7 +292,7 @@
 
     const system = panel("System", "", systemBody(bi));
 
-    return `<div class="grid">${hero}${kpis}${meeting}${workout}${goals}${goalsBarsPanel(t)}${balance}${renderMarkets()}${chart}${health}${alerts}${system}</div>`;
+    return `<div class="grid home-grid">${hero}${kpis}${meeting}${workout}${goals}${goalsBarsPanel(t)}${balance}${renderMarkets()}${chart}${health}${alerts}${system}</div>`;
   }
 
 
@@ -1579,7 +1579,29 @@
     $("#view").innerHTML = view === "home" ? renderHome() : view === "todos" ? renderTodos() : view === "meetings" ? renderMeetings() : view === "training" ? renderTraining() : view === "goals" ? renderGoals() : renderSoon(view);
     if (fid) { const el = document.getElementById(fid); if (el) { el.focus({ preventScroll: true }); try { if (s0 != null) el.setSelectionRange(s0, s1); } catch (e) {} } }
     startCore();
+    packGrid();
   }
+  /* Masonry: on 2-3 column screens each panel slides up under the one above, so no gaps */
+  const ROW = 4;
+  let packRO = null, packQueued = false, packedGrid = null;
+  function packGrid() {
+    const g = $("#view > .grid.home-grid");
+    if (!g) { if (packRO) packRO.disconnect(); packedGrid = null; return; }
+    const multi = getComputedStyle(g).gridTemplateColumns.split(" ").length > 1;
+    g.classList.toggle("masonry", multi);
+    const kids = [...g.children];
+    if (!multi) { kids.forEach((k) => { k.style.gridRowEnd = ""; }); return; }
+    const gap = parseFloat(getComputedStyle(g).columnGap) || 16;
+    kids.forEach((k) => { k.style.gridRowEnd = "span " + Math.max(1, Math.ceil((k.getBoundingClientRect().height + gap) / ROW)); });
+    if (window.ResizeObserver && packedGrid !== g) { // watch panels that change height (charts, text wrapping)
+      if (packRO) packRO.disconnect();
+      packedGrid = g;
+      packRO = new ResizeObserver(() => { if (packQueued) return; packQueued = true; requestAnimationFrame(() => { packQueued = false; packGrid(); }); });
+      kids.forEach((k) => packRO.observe(k));
+    }
+  }
+  window.addEventListener("resize", () => requestAnimationFrame(packGrid));
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(packGrid);
   function route() {
     const h = location.hash.slice(1);
     const nv = VIEWS.includes(h) ? h : "home";

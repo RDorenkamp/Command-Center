@@ -785,3 +785,5 @@ button.sys-item:focus-visible{outline:2px solid var(--accent);outline-offset:2px
 .sy-snaps .btn{min-height:38px;padding:0 12px}
 .sy-head .flabel{flex:1;min-width:0}
 .sy-state{white-space:nowrap;flex:none}
+/* Home masonry (set by packGrid on 2-3 column screens) */
+.grid.masonry{grid-auto-rows:4px;row-gap:0;grid-auto-flow:row dense}

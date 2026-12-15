@@ -15,6 +15,7 @@ A personal command center for work, training and Year 31 goals. It's a Progressi
 - [ ] 2.5b Stocks: live-ish holdings and watchlist (Finnhub)
 - [ ] 2.6 Home dashboard on real data
 - [x] 2.6a Week: plan the week + weekly review
+- [x] 2.6d Reading (Goals → Reading): books, pages per day; logging pages checks the Year 31 reading habit
 - [x] 2.6c Look: background pictures behind glass panels (assets/bg are original art made for this app; "My photo" stays on the device)
 - [x] 2.6b Projects (next step per project) + People (running agenda per person), inside the To-dos tab (top 3 for next week)
 - [x] 3 Sync across devices (Supabase, email code sign-in), offline mode, backup file + 7-day reminder + daily snapshots

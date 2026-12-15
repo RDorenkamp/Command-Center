@@ -302,7 +302,7 @@
         `<li><button type="button" class="linkish" data-act="proj-open" data-name="${esc(p.name)}"><b>${esc(p.name)}</b><span class="${n ? "" : "bad"}">${n ? "Next: " + esc(n.title) : "No next step. Add one."}</span></button></li>`).join("")}</ul>${rows.length > 6 ? `<button type="button" class="p-link linkbtn" data-act="td-mode" data-m="projects">All ${rows.length} projects</button>` : ""}`);
     })();
     // Order follows the day: act now → do today → how I'm trending → the world → extras
-    return `<div class="grid home-grid">${hero}${kpis}${alerts}${meeting}${topPanel(mondayOfS(t))}${projPanel}${workout}${goals}${goalsBarsPanel(t)}${balance}${health}${chart}${renderMarkets()}</div>`;
+    return `<div class="grid home-grid">${hero}${kpis}${alerts}${meeting}${topPanel(mondayOfS(t))}${projPanel}${workout}${goals}${readingHomePanel(t)}${goalsBarsPanel(t)}${balance}${health}${chart}${renderMarkets()}</div>`;
   }
 
 
@@ -1179,25 +1179,29 @@
      it's imported from a private file and saved on the device as data.
      ========================================================= */
   let gView = store.get("cc-goal-view") || "today";      // today | week | year | score | plan
-  if (!["today", "week", "year", "score", "plan"].includes(gView)) gView = "today";
+  if (!["today", "week", "year", "score", "read", "plan"].includes(gView)) gView = "today";
   let gSel = null;                                        // selected day (null = today)
   let dbVer = 0; db.onChange(() => { dbVer++; });
   let gMemo = { v: -1 };
   function gm() {
     if (gMemo.v !== dbVer) {
-      const days = new Map(), wd = new Set(), weeks = new Map(), metrics = new Map(), tasks = new Map();
+      const days = new Map(), wd = new Set(), weeks = new Map(), metrics = new Map(), tasks = new Map(), rd = new Map();
       db.all().forEach((i) => {
+        if (i.kind === "book") Object.entries(i.log || {}).forEach(([d, n]) => rd.set(d, (rd.get(d) || 0) + (Number(n) || 0)));
         if (i.kind === "gday") days.set(i.date, i); else if (i.kind === "workout" && i.done) wd.add(i.date);
         else if (i.kind === "gweek") weeks.set(i.sun, i); else if (i.kind === "gmetric") metrics.set(i.key, i); else if (i.kind === "gtask") tasks.set(i.tid, i);
       });
-      gMemo = { v: dbVer, days, wd, weeks, metrics, tasks };
+      gMemo = { v: dbVer, days, wd, weeks, metrics, tasks, rd };
     }
     return gMemo;
   }
   const GC = () => db.meta("goalsConfig") || null;
   const gDay = (d) => gm().days.get(d) || null;
   const habitManual = (d, h) => { const r = gDay(d); return !!(r && r.h && r.h[h.k]); };
-  const habitAuto = (d, h) => h.auto === "training" && gm().wd.has(d);
+  const isReadHabit = (h) => h.auto === "reading" || h.k === "read";
+  const readGoal = (h) => { const m = /(\d+)\s*pages?/i.exec((h && h.t) || ""); return m ? +m[1] : 10; };
+  const pagesOn = (d) => gm().rd.get(d) || 0;
+  const habitAuto = (d, h) => (h.auto === "training" && gm().wd.has(d)) || (isReadHabit(h) && pagesOn(d) >= readGoal(h));
   const habitOn = (d, h) => habitManual(d, h) || habitAuto(d, h);
   const gScore = (c, d) => c.habits.reduce((n, h) => n + (habitOn(d, h) ? 1 : 0), 0);
   function gLogged(c, d) { const r = gDay(d); return gScore(c, d) > 0 || !!(r && (Object.values(r.c || {}).some((v) => v > 0) || String(r.note || "").trim())); }
@@ -1279,12 +1283,12 @@
     const tab = (k, l) => `<button type="button" class="fchip" data-act="g-view" data-v="${k}" aria-pressed="${gView === k}">${l}</button>`;
     return `<section class="panel span-all g-head"><div class="p-head"><div><div class="tr-wk">${esc(c.name || "Goals")} · ${esc(dayLine)}</div><h2 class="tr-title">${sub}</h2></div>
       <div class="g-prog" aria-label="${esc(dayLine)}"><i style="width:${Math.max(0, Math.min(100, (n / total) * 100)).toFixed(1)}%"></i></div></div>
-      <div class="filters" role="group" aria-label="Goals view">${tab("today", "Today")}${tab("week", "Week")}${tab("year", "Year")}${(c.metrics || []).length ? tab("score", "Scorecard") : ""}${tab("plan", "Plan")}</div></section>`;
+      <div class="filters" role="group" aria-label="Goals view">${tab("today", "Today")}${tab("week", "Week")}${tab("year", "Year")}${(c.metrics || []).length ? tab("score", "Scorecard") : ""}${tab("read", "Reading")}${tab("plan", "Plan")}</div></section>`;
   }
   const kp4 = (k, v, unit, sub, color) => `<div class="kpi" style="--kc:${color}"><div class="kpi-k">${k}</div><div class="kpi-v">${v}${unit ? `<small>${unit}</small>` : ""}</div><div class="kpi-d">${sub}</div></div>`;
   function habitButtons(c, d, locked) {
     return `<div class="g-habits">${c.habits.map((h) => { const man = habitManual(d, h), auto = habitAuto(d, h), on = man || auto;
-      return `<button type="button" class="g-habit" data-act="g-habit" data-d="${d}" data-k="${esc(h.k)}" aria-pressed="${on}"${locked ? " disabled" : ""}><span class="box">${CHECK}</span><span><span class="t">${esc(h.t)}</span><span class="s">${auto && !man ? "Logged from Training" : esc(h.s || "")}</span></span></button>`; }).join("")}</div>`;
+      return `<button type="button" class="g-habit" data-act="g-habit" data-d="${d}" data-k="${esc(h.k)}" aria-pressed="${on}"${locked ? " disabled" : ""}><span class="box">${CHECK}</span><span><span class="t">${esc(h.t)}</span><span class="s">${auto && !man ? (isReadHabit(h) ? pagesOn(d) + " pages logged in Reading" : "Logged from Training") : esc(h.s || "")}</span></span></button>`; }).join("")}</div>`;
   }
   function gToday(c) {
     const t = todayS(), s = gSelD(c), sc = gScore(c, s), ph = gPhase(c, s), future = s > t, r = gDay(s) || {}, good = gGood(c), H = c.habits.length;
@@ -1362,6 +1366,7 @@
       const dv = st != null && last != null ? Math.round((last - st) * 100) / 100 : null;
       return `<div class="g-metric"><div class="g-mh"><b>${esc(label)}</b>${dv != null ? `<span class="g-chg ${dv > 0 ? "up" : dv < 0 ? "dn" : ""}">${dv > 0 ? "+" : ""}${dv.toLocaleString("en-US")}</span>` : ""}</div>
         ${k === "habit" && ys.avg != null ? `<div class="muted small">Your average so far: ${ys.avg.toFixed(1)}</div>` : ""}
+        ${k === "books" ? `<div class="muted small">Finished in Reading since ${esc(fmtShort(c.start))}: <b>${booksDone(c.start).length}</b></div>` : ""}
         <label class="g-goal">Goal<input class="field small" data-gm="${esc(k)}" data-f="goal" id="gm-${esc(k)}-goal" value="${esc(r.goal != null ? r.goal : goal || "")}"></label>
         <div class="g-cols" style="grid-template-columns:repeat(${cols.length},minmax(0,1fr))">${cols.map(([ck, cl]) => `<label><span title="${esc(cl)}">${esc(cl.split(" · ")[0])}</span><input class="field small" inputmode="decimal" data-gm="${esc(k)}" data-f="${ck}" id="gm-${esc(k)}-${ck}" value="${esc(r[ck] != null ? r[ck] : "")}"></label>`).join("")}</div></div>`;
     }).join(""))).join("");
@@ -1387,7 +1392,7 @@
   function renderGoals() {
     const c = GC();
     if (!c) return `<div class="grid">${gSetup()}</div>`;
-    const body = gView === "week" ? gWeek(c) : gView === "year" ? gYear(c) : gView === "score" ? gScorecard(c) : gView === "plan" ? gPlan(c) : gToday(c);
+    const body = gView === "week" ? gWeek(c) : gView === "year" ? gYear(c) : gView === "score" ? gScorecard(c) : gView === "read" ? gReading(c) : gView === "plan" ? gPlan(c) : gToday(c);
     return `<div class="grid g-grid">${body}</div>`;
   }
   // Home: compact habit check-in
@@ -1445,7 +1450,7 @@
     if (act === "g-import") { importConfig(($("#g-paste") || {}).value || ""); return true; }
     if (act === "g-starter") { if (!b.dataset.armed) { b.dataset.armed = "1"; b.classList.add("danger", "armed"); b.textContent = "Tap again: generic, not Year 31"; return true; } db.meta("goalsConfig", STARTER()); toast("Starter goals set up. Replace them anytime in Plan."); return true; }
     if (!c) return false;
-    if (act === "g-habit") { const d = b.dataset.d, h = c.habits.find((x) => x.k === b.dataset.k); if (habitAuto(d, h) && !habitManual(d, h)) { toast("Logged from today's workout"); return true; } editDay(d, (r) => { r.h[h.k] = !r.h[h.k]; }); return true; }
+    if (act === "g-habit") { const d = b.dataset.d, h = c.habits.find((x) => x.k === b.dataset.k); if (habitAuto(d, h) && !habitManual(d, h)) { toast(isReadHabit(h) ? "Checked from the pages you logged in Reading" : "Logged from today's workout"); return true; } editDay(d, (r) => { r.h[h.k] = !r.h[h.k]; }); return true; }
     if (act === "g-inc" || act === "g-dec") { editDay(gSelD(c), (r) => { r.c[b.dataset.k] = Math.max(0, (r.c[b.dataset.k] || 0) + (act === "g-inc" ? 1 : -1)); }); return true; }
     if (act === "g-day") { const n = +b.dataset.n; gSel = n === 0 ? null : gClamp(c, addDaysS(gSelD(c), n)); if (gSel === todayS()) gSel = null; render(); return true; }
     if (act === "g-open") { gSel = b.dataset.d === todayS() ? null : b.dataset.d; gView = "today"; store.set("cc-goal-view", gView); if (view !== "goals") location.hash = "#goals"; else render(); window.scrollTo(0, 0); return true; }
@@ -1453,6 +1458,87 @@
     if (act === "g-export") { const blob = new Blob([JSON.stringify(c, null, 1)], { type: "application/json" }), a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = (c.name || "goals").toLowerCase().replace(/\W+/g, "-") + "-setup.json"; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); return true; }
     if (act === "g-reset") { if (b.dataset.armed) { db.meta("goalsConfig", null); toast("Setup removed. Your logged days are kept."); } else { b.dataset.armed = "1"; b.textContent = "Tap again to replace"; } return true; }
     return false;
+  }
+
+  /* =========================================================
+     READING (from the Field Book's books + Year 31 "Read 10 pages")
+     Logging pages checks the reading habit for that day automatically.
+     ========================================================= */
+  let showAllRead = false;
+  const books = () => db.all().filter((i) => i.kind === "book");
+  const booksBy = (st) => books().filter((b) => (b.status || "reading") === st);
+  const booksDone = (from) => booksBy("done").filter((b) => !from || (b.finishedAt && ymd(new Date(b.finishedAt)) >= from)).sort((a, b) => (a.finishedAt < b.finishedAt ? 1 : -1));
+  const bPct = (b) => b.pages ? Math.min(100, Math.round(((b.page || 0) / b.pages) * 100)) : 0;
+  const readHabit = () => { const c = GC(); return c && c.habits.find(isReadHabit); };
+  function setPage(b, page) {
+    page = Math.max(0, Math.round(Number(page) || 0)); if (b.pages) page = Math.min(page, b.pages);
+    const delta = page - (b.page || 0), t = todayS(), log = Object.assign({}, b.log || {});
+    if (delta > 0) log[t] = (log[t] || 0) + delta;
+    else if (delta < 0 && log[t]) log[t] = Math.max(0, log[t] + delta); // fixing a typo today takes it back off
+    db.update(b.id, { page, log, lastReadDay: delta > 0 ? t : b.lastReadDay || null });
+    const h = readHabit(), today = pagesOn(t);
+    if (delta > 0) toast(b.pages && page >= b.pages ? "Last page! Tap Finished when you're done." : h && today >= readGoal(h) ? `${today} pages today. ${h.t} ✓` : `+${delta} pages · ${today} today`);
+  }
+  function readStats(t) {
+    const days = [...Array(14)].map((_, i) => addDaysS(t, i - 13)), vals = days.map(pagesOn);
+    const mon = mondayOfS(t), wk = [0, 1, 2, 3, 4, 5, 6].map((n) => addDaysS(mon, n)).filter((d) => d <= t);
+    let streak = 0, d = pagesOn(t) > 0 ? t : addDaysS(t, -1); while (pagesOn(d) > 0) { streak++; d = addDaysS(d, -1); }
+    return { days, vals, wkPages: wk.reduce((n, x) => n + pagesOn(x), 0), wkDays: wk.filter((x) => pagesOn(x) > 0).length, streak };
+  }
+  function bookCard(b, big) {
+    const t = todayS(), h = readHabit(), goal = h ? readGoal(h) : 10, done = b.pages && (b.page || 0) >= b.pages;
+    return `<div class="rd-book${big ? " big" : ""}">
+      <div class="rd-top"><div class="rd-t"><b>${esc(b.title)}</b>${b.author ? `<span>${esc(b.author)}</span>` : ""}</div><span class="rd-pct">${bPct(b)}%</span></div>
+      <div class="bar"><i style="width:${Math.max(bPct(b), 1)}%"></i></div>
+      <div class="rd-row"><label class="rd-page">Page <input class="field small" type="number" inputmode="numeric" min="0" ${b.pages ? `max="${b.pages}"` : ""} id="rp-${esc(b.id)}" data-rpage="${esc(b.id)}" value="${b.page || 0}"></label><span class="muted">of ${b.pages || "?"}</span>
+        <span class="grow"></span><button type="button" class="dchip" data-act="rd-add" data-id="${esc(b.id)}" data-n="${goal}">+${goal}</button>
+        <button type="button" class="dchip${done ? " hot" : ""}" data-act="rd-finish" data-id="${esc(b.id)}">Finished</button></div>
+      <div class="rd-meta">${b.log && b.log[t] ? `${b.log[t]} pages today` : b.lastReadDay ? "Last read " + (b.lastReadDay === addDaysS(t, -1) ? "yesterday" : fmtShort(b.lastReadDay)) : "Not started"}${b.pages && b.page < b.pages ? ` · ${b.pages - (b.page || 0)} to go${goal ? ` · about ${Math.ceil((b.pages - (b.page || 0)) / goal)} days at ${goal}/day` : ""}` : ""}</div></div>`;
+  }
+  function doneRow(b) {
+    const stars = [1, 2, 3, 4, 5].map((n) => `<button type="button" class="rd-star" data-act="rd-rate" data-id="${esc(b.id)}" data-n="${n}" aria-label="${n} star${n > 1 ? "s" : ""}" aria-pressed="${(b.rating || 0) >= n}">★</button>`).join("");
+    return `<li class="rd-done"><div class="rd-top"><div class="rd-t"><b>${esc(b.title)}</b><span>${[b.author, b.pages ? b.pages + " pages" : "", b.finishedAt ? "finished " + fmtShort(ymd(new Date(b.finishedAt))) : ""].filter(Boolean).map(esc).join(" · ")}</span></div><span class="rd-stars" role="group" aria-label="Rating">${stars}</span></div>
+      <label class="sr" for="rt-${esc(b.id)}">Takeaways from ${esc(b.title)}</label><textarea class="field" rows="3" id="rt-${esc(b.id)}" data-rtake="${esc(b.id)}" placeholder="Your takeaways: what will you do differently?">${esc(b.takeaways || "")}</textarea></li>`;
+  }
+  function gReading(c) {
+    const t = todayS(), st = readStats(t), cur = booksBy("reading"), q = booksBy("queue"), dn = booksDone(), yr = booksDone(c.start), h = c.habits.find(isReadHabit), goal = h ? readGoal(h) : 10;
+    const max = Math.max(goal, ...st.vals), chart = `<div class="rd-chart" role="img" aria-label="Pages per day, last 14 days">${st.days.map((d, i) => `<div class="rd-col${d === t ? " now" : ""}" title="${esc(fmtShort(d))}: ${st.vals[i]} pages"><i style="height:${(st.vals[i] / max) * 100}%" class="${st.vals[i] >= goal ? "ok" : ""}"></i><span>${"SMTWTFS"[parseYmd(d).getDay()]}</span></div>`).join("")}<div class="rd-goal" style="bottom:calc(${(goal / max) * 100}% * .82 + 18px)"></div></div>`;
+    return gHead(c, "Reading") + `<section class="kpis span-all w-kpis">
+        ${kp4("Today", pagesOn(t), " pg", h ? (pagesOn(t) >= goal ? "habit done ✓" : `${Math.max(0, goal - pagesOn(t))} to go`) : "pages", pagesOn(t) >= goal ? "var(--good)" : "var(--c3)")}
+        ${kp4("This week", st.wkPages, " pg", st.wkDays + " days read", "var(--c1)")}
+        ${kp4("Streak", st.streak, "d", "days in a row", "var(--c2)")}
+        ${kp4("Books", yr.length, "", "finished since " + esc(fmtShort(c.start)), "var(--c5)")}
+      </section>
+      <div class="tr-layout span-all"><div class="stack">
+        ${panel("Reading now", cur.length ? cur.length + "" : "", (cur.length ? cur.map((b) => bookCard(b, true)).join("") : `<div class="empty">Nothing on the go. ${q.length ? "Start one from Up next." : "Add a book below."}</div>`) + `<p class="hint">Type the page you're on, or tap +${goal}. ${h ? `Reading ${goal} pages in a day checks off <b>${esc(h.t)}</b> for you.` : ""}</p>`)}
+        ${panel("Up next", q.length + "", `${q.length ? `<ul class="rd-q">${q.map((b) => `<li><span class="rd-t"><b>${esc(b.title)}</b>${b.author ? `<span>${esc(b.author)}${b.pages ? " · " + b.pages + " pages" : ""}</span>` : ""}</span><button type="button" class="dchip" data-act="rd-start" data-id="${esc(b.id)}">Start</button><button type="button" class="dchip" data-act="rd-del" data-id="${esc(b.id)}" aria-label="Remove ${esc(b.title)}">✕</button></li>`).join("")}</ul>` : ""}
+          <form class="rd-form" id="rd-form" autocomplete="off"><label class="sr" for="rd-title">Book title</label><input id="rd-title" class="field" placeholder="Book title">
+          <label class="sr" for="rd-author">Author</label><input id="rd-author" class="field" placeholder="Author">
+          <label class="sr" for="rd-pages">Pages</label><input id="rd-pages" class="field" type="number" inputmode="numeric" min="1" placeholder="Pages">
+          <div class="rd-fa"><button class="btn" type="submit" data-to="queue">Add to Up next</button><button class="btn primary" type="submit" data-to="reading">Start reading</button></div></form>`)}
+      </div><div class="stack">
+        ${panel("Pages per day", "LAST 14 DAYS", chart + `<p class="goal-note">The line is your ${goal}-page goal.</p>`)}
+        ${panel("Finished", dn.length + "", dn.length ? `<ul class="rd-list">${dn.slice(0, showAllRead ? 99 : 5).map(doneRow).join("")}</ul>${dn.length > 5 ? `<button type="button" class="linkbtn" data-act="rd-more">${showAllRead ? "Show fewer" : "Show all " + dn.length}</button>` : ""}` : `<div class="empty">Finished books land here with your rating and takeaways.</div>`)}
+      </div></div>`;
+  }
+  function readingHomePanel(t) {
+    const c = GC(), cur = booksBy("reading"), h = readHabit(), goal = h ? readGoal(h) : 10;
+    if (!cur.length && !books().length) return "";
+    const st = readStats(t), yr = booksDone(c ? c.start : null).length;
+    return panel("Reading", `${pagesOn(t)} PG TODAY${h ? (pagesOn(t) >= goal ? " · ✓" : "") : ""}`, (cur.length ? bookCard(cur[0], false) : `<p class="tr-p">No book on the go.</p>`) +
+      `<div class="chart-sum"><span>Week <b>${st.wkPages} pg</b></span><span>Streak <b>${st.streak}d</b></span><span>Books <b>${yr}</b></span></div><button type="button" class="btn block" data-act="rd-open">Open reading</button>`);
+  }
+  function readClick(act, b) {
+    const bk = b.dataset.id ? db.get(b.dataset.id) : null;
+    if (act === "rd-add" && bk) setPage(bk, (bk.page || 0) + Number(b.dataset.n || 10));
+    else if (act === "rd-finish" && bk) { const n = new Date().toISOString(); db.update(bk.id, { status: "done", finishedAt: n, page: bk.pages || bk.page }); toast(`Finished ${bk.title}! Rate it and add takeaways under Finished.`); }
+    else if (act === "rd-start" && bk) { const others = booksBy("reading").length; db.update(bk.id, { status: "reading", startedAt: bk.startedAt || new Date().toISOString() }); toast(others ? "Started. You have " + (others + 1) + " books on the go." : "Started " + bk.title); }
+    else if (act === "rd-del" && bk) { db.remove(bk.id); toast("Removed", "Undo", () => db.restore(bk.id)); }
+    else if (act === "rd-rate" && bk) db.update(bk.id, { rating: Number(b.dataset.n) === bk.rating ? 0 : Number(b.dataset.n) });
+    else if (act === "rd-more") { showAllRead = !showAllRead; render(); }
+    else if (act === "rd-open") { gView = "read"; store.set("cc-goal-view", gView); if (view !== "goals") location.hash = "#goals"; else render(); window.scrollTo(0, 0); }
+    else return false;
+    return true;
   }
 
   /* ---------- other sections: placeholders until their build step ---------- */
@@ -1964,6 +2050,7 @@
     if (act.startsWith("g-") && gClick(act, b)) return;
     if ((act.startsWith("wk-") || act === "wplan") && weekClick(act, b)) return;
     if ((act.startsWith("proj-") || act.startsWith("ppl-") || act === "td-mode") && ppClick(act, b)) return;
+    if (act.startsWith("rd-") && readClick(act, b)) return;
     if (act === "toggle") toggleDone(id);
     else if (act === "star") toggleStar(id);
     else if (act === "edit") openEditor(id);
@@ -1994,6 +2081,10 @@
     else if (e.target.dataset && e.target.dataset.wr) wInput(e.target);
   });
   $("#view").addEventListener("submit", (e) => {
+    if (e.target.id === "rd-form") { e.preventDefault(); const title = $("#rd-title").value.trim(); if (!title) { toast("Add the book's title."); return; }
+      const to = (e.submitter && e.submitter.dataset.to) || "queue", n = new Date().toISOString();
+      db.add({ kind: "book", title, author: $("#rd-author").value.trim(), pages: Math.max(0, Math.round(Number($("#rd-pages").value) || 0)), page: 0, status: to, area: "personal", startedAt: to === "reading" ? n : null, log: {} });
+      toast(to === "reading" ? "Started " + title : "Added to Up next"); return; }
     if (e.target.id === "np-form") { e.preventDefault(); const n = $("#np-name").value.trim().replace(/\s+/g, " "), g = $("#np-goal").value.trim(); if (!n) { toast("Give the project a name."); return; }
       if (allProjects().some((p) => nk(p.name) === nk(n))) { toast("That project already exists."); return; }
       saveProj(n, { goal: g }); projOpen = n; render(); toast("Project added. Now add its next step."); const q = $("#pq-text"); if (q) q.focus(); return; }
@@ -2006,6 +2097,8 @@
   $("#view").addEventListener("change", (e) => {
     if (e.target.id === "proj-filter") { projFilter = e.target.value; render(); }
     if (e.target.id === "pe-name") renameProj(e.target.dataset.old, e.target.value);
+    if (e.target.dataset && e.target.dataset.rpage) { const bk = db.get(e.target.dataset.rpage); if (bk) setPage(bk, e.target.value); }
+    if (e.target.dataset && e.target.dataset.rtake) { const bk = db.get(e.target.dataset.rtake); if (bk) quietly(() => db.update(bk.id, { takeaways: e.target.value })); }
     if (e.target.id === "pe-goal") saveProj(e.target.dataset.name, { goal: e.target.value.trim() });
     if (e.target.id === "g-file" && e.target.files && e.target.files[0]) { const fr = new FileReader(); fr.onload = () => importConfig(String(fr.result || "")); fr.readAsText(e.target.files[0]); }
     if (e.target.id === "tr-lift") { trLift = e.target.value; store.set("cc-tr-lift", trLift); render(); }

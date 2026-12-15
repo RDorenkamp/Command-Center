@@ -294,9 +294,8 @@
     const alerts = panel("Alerts", nAl ? `${nAl} ACTIVE` : "ALL CLEAR", nAl ? `<ul class="alerts">${bkRow}${al.slice(0, bkRow ? 5 : 6).map(({ i, type }) =>
       `<li class="${type === "over" ? "over" : "wait"}"><span class="dot" aria-hidden="true"></span><button class="a-txt" data-act="edit" data-id="${esc(i.id)}">${esc(i.waitingOn ? "Waiting on " + i.waitingOn + ": " + i.title : i.title)}<span class="a-meta">${alMeta(i, type)}${i.area === "personal" ? " · Personal" : ""}</span></button></li>`).join("")}</ul>${al.length > (bkRow ? 5 : 6) ? `<a class="p-link" href="#todos">+${al.length - (bkRow ? 5 : 6)} more</a>` : ""}` : `<div class="empty">Nothing overdue, nothing due today, nobody to chase.</div>`);
 
-    const system = panel("System", "", systemBody(bi));
-
-    return `<div class="grid home-grid">${hero}${kpis}${meeting}${workout}${goals}${goalsBarsPanel(t)}${topPanel(mondayOfS(t))}${balance}${renderMarkets()}${chart}${health}${alerts}${system}</div>`;
+    // Order follows the day: act now → do today → how I'm trending → the world → extras
+    return `<div class="grid home-grid">${hero}${kpis}${alerts}${meeting}${topPanel(mondayOfS(t))}${goals}${workout}${goalsBarsPanel(t)}${balance}${health}${chart}${renderMarkets()}</div>`;
   }
 
 

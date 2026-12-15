@@ -40,7 +40,6 @@
       { k: "Weight", v: "196", unit: "lb", d: "−1.6", dir: "up", series: [198, 197.8, 197.5, 197.6, 196.9, 196.4, 196] },
       { k: "Steps", v: "8.4", unit: "k", d: "−0.9", dir: "down", series: [9.8, 10.2, 7.5, 9.1, 8.8, 9.3, 8.4] },
     ],
-    lastBackupDays: 9,
     // Markets (SAMPLE): holdings you own + a watchlist
     holdings: [
       { sym: "AAPL", name: "Apple", shares: 40, cost: 168.2, price: 231.45, prev: 229.1 },
@@ -234,7 +233,7 @@
       ${kpi("Overdue", overdue, "", overdueSub, overdue ? "var(--danger)" : "var(--c3)")}
       ${(() => { const ws = weekStats(t); return kpi("Training", ws.done, "/5", "this week", ws.done >= 4 ? "var(--good)" : "var(--c3)"); })()}
       ${gc ? kpi(esc(gc.name || "Goals"), gScore(gc, t), "/" + gc.habits.length, "today · streak " + gStreak(gc, t) + "d", gScore(gc, t) >= gGood(gc) ? "var(--good)" : "var(--c5)") : kpi("Year 31", "–", "", "not set up", "var(--c5)")}
-      ${kpi("Backup", sample.lastBackupDays, "d", "since last", sample.lastBackupDays > 7 ? "var(--warn)" : "var(--c3)")}
+      ${(() => { const b = backupInfo(); return kpi("Backup", b.days === null ? "–" : b.days, b.days === null ? "" : "d", b.days === null ? "never saved" : "since last", b.due ? "var(--warn)" : "var(--c3)"); })()}
     </section>`;
 
     const balance = habitRadar(t) || panel("Life balance", "SAMPLE", radar(sample.balance));
@@ -286,14 +285,12 @@
       : type === "missed" ? "Planned for " + fmtShort(i.planDay) + ", not done"
       : type === "today" ? "Due today" + (i.priority === "high" ? " · High" : "")
       : i.due ? "Follow up " + (i.due === t ? "today" : fmtShort(i.due)) : "No follow-up date";
-    const alerts = panel("Alerts", al.length ? `${al.length} ACTIVE` : "ALL CLEAR", al.length ? `<ul class="alerts">${al.slice(0, 6).map(({ i, type }) =>
-      `<li class="${type === "over" ? "over" : "wait"}"><span class="dot" aria-hidden="true"></span><button class="a-txt" data-act="edit" data-id="${esc(i.id)}">${esc(i.waitingOn ? "Waiting on " + i.waitingOn + ": " + i.title : i.title)}<span class="a-meta">${alMeta(i, type)}${i.area === "personal" ? " · Personal" : ""}</span></button></li>`).join("")}</ul>${al.length > 6 ? `<a class="p-link" href="#todos">+${al.length - 6} more</a>` : ""}` : `<div class="empty">Nothing overdue, nothing due today, nobody to chase.</div>`);
+    const bi = backupInfo(), bkRow = bi.due ? `<li class="wait"><span class="dot" aria-hidden="true"></span><button class="a-txt" data-act="sync">${bi.days === null ? "No backup saved yet" : "Backup is " + bi.days + " days old"}<span class="a-meta">Tap to save a backup file</span></button></li>` : "";
+    const nAl = al.length + (bkRow ? 1 : 0);
+    const alerts = panel("Alerts", nAl ? `${nAl} ACTIVE` : "ALL CLEAR", nAl ? `<ul class="alerts">${bkRow}${al.slice(0, bkRow ? 5 : 6).map(({ i, type }) =>
+      `<li class="${type === "over" ? "over" : "wait"}"><span class="dot" aria-hidden="true"></span><button class="a-txt" data-act="edit" data-id="${esc(i.id)}">${esc(i.waitingOn ? "Waiting on " + i.waitingOn + ": " + i.title : i.title)}<span class="a-meta">${alMeta(i, type)}${i.area === "personal" ? " · Personal" : ""}</span></button></li>`).join("")}</ul>${al.length > (bkRow ? 5 : 6) ? `<a class="p-link" href="#todos">+${al.length - (bkRow ? 5 : 6)} more</a>` : ""}` : `<div class="empty">Nothing overdue, nothing due today, nobody to chase.</div>`);
 
-    const bk = sample.lastBackupDays;
-    const system = panel("System", "", `<div class="sys">
-      <div class="sys-item"><div class="ro-k">Sync</div><div class="ro-v warn">Not set up</div><div class="ro-d" style="color:var(--muted)">Arrives in phase 3</div></div>
-      <div class="sys-item"><div class="ro-k">Last backup</div><div class="ro-v ${bk > 7 ? "warn" : "ok"}">${bk} days ago</div><div class="ro-d" style="color:var(--muted)">${bk > 7 ? "Reminder will show" : "All good"}</div></div>
-    </div>`);
+    const system = panel("System", "", systemBody(bi));
 
     return `<div class="grid">${hero}${kpis}${meeting}${workout}${goals}${balance}${renderMarkets()}${chart}${health}${alerts}${system}</div>`;
   }
@@ -461,6 +458,7 @@
     const st = sheetState, root = $("#sheet-root");
     if (!st) { root.innerHTML = ""; document.body.classList.remove("sheet-open"); return; }
     if (st.kind === "meeting") return drawMeeting(first);
+    if (st.kind === "sync") return drawSync(first);
     const t = todayS();
     const nextMon = addDaysS(t, ((8 - parseYmd(t).getDay()) % 7) || 7);
     const dueOpts = [["", "None"], [t, "Today"], [addDaysS(t, 1), "Tomorrow"], [nextMon, "Next Mon"]];
@@ -525,6 +523,7 @@
     const a = e.target.closest("[data-sact]");
     if (a) {
       const act = a.dataset.sact;
+      if (act.indexOf("sy-") === 0) { syncAct(act, a); return; }
       if (act === "close") closeSheet();
       else if (act === "open-meeting") openMeeting(sheetState.meetingId);
       else if (act === "copy") { readSheetInputs(); copyText(meetingText(meetingFields(sheetState))).then((ok) => toast(ok ? "Copied. Paste it into Claude for a recap." : "Couldn't copy on this device.")); }
@@ -1417,6 +1416,135 @@
       <h2>${esc(s.title)}</h2><p>${esc(s.desc)}</p><ul>${s.items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></section>`;
   }
 
+  /* =========================================================
+     SYNC & BACKUP (phase 3)
+     ========================================================= */
+  const sync = window.CCSync;
+  const daysSince = (iso) => Math.max(0, Math.round((parseYmd(todayS()) - parseYmd(ymd(new Date(iso)))) / 864e5));
+  function backupInfo() {
+    const lb = db.meta("lastBackup"), days = lb ? daysSince(lb) : null;
+    return { lb, days, due: db.all().length > 0 && (days === null || days > 7) };
+  }
+  function ago(iso) {
+    if (!iso) return "never";
+    const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+    return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : daysSince(iso) + " d ago";
+  }
+  function syncLabel(s) {
+    s = s || sync.status();
+    const waiting = s.pending ? s.pending + " change" + (s.pending === 1 ? "" : "s") + " waiting" : "";
+    if (!s.signedIn) return { k: "LOCAL ONLY", line: "LOCAL", cls: "warn", d: "Not signed in · saved on this device only" };
+    if (s.state === "syncing") return { k: "SYNCING", line: "SYNCING", cls: "ok", d: "Sending and fetching changes…" };
+    if (s.state === "offline") return { k: "OFFLINE", line: "OFFLINE", cls: "warn", d: waiting ? waiting + " for signal" : "Will sync when signal returns" };
+    if (s.state === "error") return { k: "SYNC ERROR", line: "SYNC ERROR", cls: "bad", d: s.error || "Something went wrong" };
+    return { k: "SYNCED", line: "SYNCED", cls: "ok", d: "Last sync " + ago(s.lastSync) + (waiting ? " · " + waiting : "") };
+  }
+  function systemBody(bi) {
+    const L = syncLabel();
+    return `<div class="sys" id="sys-body">
+      <button type="button" class="sys-item" data-act="sync"><div class="ro-k">Sync</div><div class="ro-v ${L.cls}">${L.k}</div><div class="ro-d">${esc(L.d)}</div></button>
+      <button type="button" class="sys-item" data-act="sync"><div class="ro-k">Last backup</div><div class="ro-v ${bi.due ? "warn" : "ok"}">${bi.days === null ? "Never" : bi.days === 0 ? "Today" : bi.days + " day" + (bi.days === 1 ? "" : "s") + " ago"}</div><div class="ro-d">${bi.due ? "Tap to save a backup" : "All good"}</div></button>
+    </div>`;
+  }
+  function paintSync() {
+    const L = syncLabel(), b = $("#sys-btn");
+    $("#sys-line").textContent = L.line + " · WK " + isoWeek(now());
+    if (b) b.dataset.s = L.cls;
+    const el = $("#sys-body"); if (el) el.outerHTML = systemBody(backupInfo());
+    if (sheetState && sheetState.kind === "sync") drawSheet();
+  }
+  function openSync() { sheetState = { kind: "sync" }; drawSheet(true); }
+  function drawSync(first) {
+    const st = sheetState, s = sync.status(), L = syncLabel(s), bi = backupInfo(), snaps = db.snapshots().slice().reverse();
+    const a = document.activeElement, fid = a && (a.id === "sy-email" || a.id === "sy-code") ? a.id : null;
+    ["sy-email", "sy-code"].forEach((id) => { const el = $("#" + id); if (el) st[id] = el.value; });
+    let acct;
+    if (s.signedIn) acct = `<p class="sy-line">Signed in as <b>${esc(s.email)}</b></p>
+      <div class="sheet-actions"><button type="button" class="btn" data-sact="sy-out">Sign out</button><span class="grow"></span><button type="button" class="btn primary" data-sact="sy-now"${s.state === "syncing" ? " disabled" : ""}>Sync now</button></div>`;
+    else if (s.pendingEmail) acct = `<p class="sy-line">Code sent to <b>${esc(s.pendingEmail)}</b>. It can take a minute; check spam too.</p>
+      <form class="sy-form" data-sform="code"><label class="sr" for="sy-code">Code from the email</label><input id="sy-code" class="field" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code from the email" value="${esc(st["sy-code"] || "")}"><button class="btn primary" type="submit">Verify</button></form>
+      <button type="button" class="linkbtn sy-alt" data-sact="sy-back">Use a different email</button>`;
+    else acct = `<p class="sy-line">Sign in to sync your iPhone, iPad and computer. Use the same email on each one. You'll get a code by email, no password.</p>
+      <form class="sy-form" data-sform="email"><label class="sr" for="sy-email">Email</label><input id="sy-email" class="field" type="email" autocomplete="email" autocapitalize="off" placeholder="Your email" value="${esc(st["sy-email"] || "")}"><button class="btn primary" type="submit">Send code</button></form>`;
+    $("#sheet-root").innerHTML = `<div class="sheet-backdrop" data-sact="close"></div>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <div class="sheet-grip" aria-hidden="true"></div>
+        <div class="p-head"><h2 class="p-title" id="sheet-title">Sync &amp; backup</h2><button type="button" class="icon-btn" data-sact="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <section class="sy-sec">
+          <div class="sy-head"><span class="flabel">Cloud sync</span><span class="sy-state ${L.cls}">${L.k}</span></div>
+          <p class="sy-d">${esc(L.d)}</p>
+          ${st.msg ? `<p class="sy-msg${st.msgBad ? " bad" : ""}" role="status">${esc(st.msg)}</p>` : ""}
+          ${acct}
+        </section>
+        <section class="sy-sec">
+          <div class="sy-head"><span class="flabel">Backup file</span><span class="sy-state ${bi.due ? "warn" : "ok"}">${bi.days === null ? "NEVER" : bi.days === 0 ? "TODAY" : bi.days + "D AGO"}</span></div>
+          <p class="sy-d">A file with everything in it, saved where you choose (Files, iCloud Drive, Downloads). Save one weekly; Alerts reminds you after 7 days. Restoring adds back anything missing and keeps the newer version of each item.</p>
+          <div class="sheet-actions"><label class="btn" for="sy-file">Restore file</label><input type="file" id="sy-file" accept=".json,application/json" hidden><span class="grow"></span><button type="button" class="btn primary" data-sact="sy-export">Save backup</button></div>
+        </section>
+        <section class="sy-sec">
+          <div class="sy-head"><span class="flabel">Daily snapshots</span><span class="sy-state">${snaps.length} KEPT</span></div>
+          <p class="sy-d">An automatic copy once a day, the last 5 days, kept on this device. Rolling back undoes every change made since that day, on all your devices.</p>
+          ${snaps.length ? `<ul class="sy-snaps">${snaps.map((x) => `<li><span>${esc(dayName(x.date))} ${esc(fmtShort(x.date))}<em>${x.count} items</em></span><button type="button" class="btn${st.armSnap === x.date ? " danger armed" : ""}" data-sact="sy-snap" data-d="${esc(x.date)}">${st.armSnap === x.date ? "Tap again" : "Roll back"}</button></li>`).join("")}</ul>` : `<div class="empty">The first snapshot is taken once you have some data.</div>`}
+        </section>
+      </div>`;
+    document.body.classList.add("sheet-open");
+    const f = fid ? $("#" + fid) : (st.focusCode ? $("#sy-code") : null);
+    if (f) { f.focus(); st.focusCode = false; }
+  }
+  function syMsg(msg, bad) { if (!sheetState || sheetState.kind !== "sync") return; sheetState.msg = msg; sheetState.msgBad = !!bad; drawSheet(); }
+  async function exportBackup() {
+    const name = "command-center-backup-" + todayS() + ".json", text = JSON.stringify(db.exportAll());
+    let file = null; try { file = new File([text], name, { type: "application/json" }); } catch (e) {}
+    try {
+      if (file && matchMedia("(pointer: coarse)").matches && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: "Command Center backup" });
+      } else {
+        const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = name;
+        document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      }
+    } catch (e) { if (!(e && e.name === "AbortError")) toast("Couldn't save the backup on this device."); return; }
+    db.meta("lastBackup", new Date().toISOString());
+    toast("Backup saved: " + name);
+  }
+  function importBackup(fileObj) {
+    const fr = new FileReader();
+    fr.onload = () => {
+      try { const n = db.importMerge(JSON.parse(String(fr.result || ""))); syMsg(n ? `Restored. ${n} item${n === 1 ? "" : "s"} added or updated.` : "Nothing to restore. Everything in that file is already here."); }
+      catch (e) { syMsg(e instanceof SyntaxError ? "That file couldn't be read. Pick a command-center-backup file." : e.message, true); }
+    };
+    fr.readAsText(fileObj);
+  }
+  function syncAct(act, el) {
+    const st = sheetState;
+    if (act === "sy-now") { st.msg = ""; sync.syncNow(); }
+    else if (act === "sy-out") { sync.signOut().then(() => syMsg("Signed out. Your data stays on this device.")); }
+    else if (act === "sy-back") { st.msg = ""; sync.cancelCode(); }
+    else if (act === "sy-export") exportBackup();
+    else if (act === "sy-snap") {
+      const d = el.dataset.d;
+      if (st.armSnap !== d) { st.armSnap = d; drawSheet(); return; }
+      const snap = db.snapshots().find((x) => x.date === d); st.armSnap = null;
+      if (!snap) return;
+      const n = db.rollback(snap.data);
+      syMsg(n ? `Rolled back to ${dayName(d)} ${fmtShort(d)}. ${n} item${n === 1 ? "" : "s"} changed.` : "Already matches that day. Nothing changed.");
+    }
+  }
+  $("#sheet-root").addEventListener("submit", (e) => {
+    const kind = e.target.dataset && e.target.dataset.sform; if (!kind) return;
+    e.preventDefault();
+    const st = sheetState;
+    if (kind === "email") {
+      const v = $("#sy-email").value; st["sy-email"] = v; syMsg("Sending code…");
+      sync.sendCode(v).then(() => { st.focusCode = true; st["sy-code"] = ""; syMsg("Check your email for the code."); }).catch((err) => syMsg(err.message, true));
+    } else {
+      const v = $("#sy-code").value; syMsg("Checking code…");
+      sync.verify(v).then(() => syMsg("Signed in. This device now syncs.")).catch((err) => { st["sy-code"] = v; syMsg(/expired|invalid/i.test(err.message) ? "That code didn't work or has expired. Try again or send a new one." : err.message, true); });
+    }
+  });
+  $("#sheet-root").addEventListener("change", (e) => { if (e.target.id === "sy-file" && e.target.files && e.target.files[0]) importBackup(e.target.files[0]); });
+  $("#sys-btn").addEventListener("click", openSync);
+  sync.onStatus(paintSync);
+
   /* ---------- routing ---------- */
   const VIEWS = ["home", "todos", "meetings", "training", "goals"];
   let view = "home";
@@ -1463,6 +1591,7 @@
     else if (act === "mnew") openMeeting(null);
     else if (act === "mfilter") { meetFilter = b.dataset.f; store.set("cc-meet-filter", meetFilter); render(); }
     else if (act === "brief") { if (brief.on) stopBrief(); else startBrief(); }
+    else if (act === "sync") openSync();
   });
   $("#view").addEventListener("keydown", (e) => {
     if ((e.key === "Enter" || e.key === " ") && e.target.dataset && (e.target.dataset.act === "brief" || e.target.dataset.act === "g-open") && e.target.tagName !== "BUTTON") { e.preventDefault(); e.target.click(); }
@@ -1493,6 +1622,7 @@
   });
   $("#fab").addEventListener("click", () => (view === "meetings" ? openMeeting(null) : openEditor(null)));
   db.onChange(() => { if (!quiet) render(); });
+  db.onChange(() => { if (sheetState && sheetState.kind === "sync") drawSheet(); });
 
   /* ---------- themes (remembered on this device) ---------- */
   const THEMES = [
@@ -1575,6 +1705,7 @@
         else L.push(`Training today is ${P.name}${dk === "zone2" ? ", which is optional" : ""}, week ${Math.min(12, Math.max(1, bwk))}${ph === "deload" ? ", a deload week, so go lighter" : ph === "test" ? ", test week" : ""}.`); }
       if (!over.length && !missed.length && !due.length) L.push(planned.length || topOpen.length ? "Nothing is overdue." : "Nothing overdue and nothing due today.");
     }
+    if (h < 17) { const b = backupInfo(); if (b.due) L.push(b.days === null ? "You haven't saved a backup yet. Do one today." : `Your last backup was ${b.days} days ago. Save a new one today.`); }
     L.push("That's your briefing.");
     return L;
   }
@@ -1703,13 +1834,14 @@
   setTheme(store.get("cc-theme") || "copper");
 
   /* ---------- live clock ---------- */
-  let lastMinute = -1;
+  let lastMinute = -1, snapDay = null;
   function tick() {
     const d = now();
     $("#clock-time").innerHTML = pad(d.getHours()) + ":" + pad(d.getMinutes()) + '<span class="sec">:' + pad(d.getSeconds()) + "</span>";
     $("#clock-date").textContent = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
-    $("#sys-line").textContent = "ONLINE · WK " + isoWeek(d);
     if (d.getMinutes() !== lastMinute) { // refresh countdowns once a minute
+      if (todayS() !== snapDay && db.dailySnapshot(todayS())) snapDay = todayS();
+      paintSync();
       if (lastMinute !== -1 && view === "home") render();
       lastMinute = d.getMinutes();
     }

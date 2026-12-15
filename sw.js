@@ -1,0 +1,39 @@
+/* =========================================================
+   COMMAND CENTER — offline helper ("service worker")
+   Keeps a copy of the app's files on the device. When there's
+   signal it loads the newest version; with no signal (or a very
+   slow one) it opens the saved copy instead.
+   Your data isn't stored here; it lives in data.js storage + Supabase.
+   ========================================================= */
+const CACHE = "cc-shell-v1";
+const SHELL = [
+  "./", "index.html", "styles.css", "data.js", "plan.js", "sync.js", "app.js",
+  "assets/fonts/orbitron-var.woff2", "assets/fonts/rajdhani-500.woff2", "assets/fonts/rajdhani-600.woff2",
+  "assets/fonts/rajdhani-700.woff2", "assets/fonts/jetbrainsmono-var.woff2",
+];
+
+self.addEventListener("install", (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+self.addEventListener("activate", (e) => {
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener("fetch", (e) => {
+  const req = e.request, url = new URL(req.url);
+  if (req.method !== "GET" || url.origin !== self.location.origin) return; // Supabase etc. go straight to the network
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const key = req.mode === "navigate" ? "index.html" : req;
+    const net = fetch(req).then((res) => { if (res.ok) cache.put(key, res.clone()); return res; });
+    e.waitUntil(net.then(() => {}, () => {})); // let the background refresh finish
+    // Wait up to 4 seconds for the network, then fall back to the saved copy
+    const slow = new Promise((r) => setTimeout(r, 4000));
+    try {
+      const res = await Promise.race([net, slow]);
+      if (res) return res;
+    } catch (err) {}
+    const saved = await cache.match(key, { ignoreSearch: true });
+    if (saved) return saved;
+    return net; // nothing saved yet: keep waiting for the network
+  })());
+});

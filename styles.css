@@ -101,7 +101,6 @@ svg{display:block}
   background:radial-gradient(circle,var(--accent) 0 18%,transparent 20% 38%,rgba(var(--accent-rgb),.9) 40% 46%,transparent 48% 62%,rgba(var(--accent-rgb),.45) 64% 68%,transparent 70%);
   box-shadow:0 0 14px rgba(var(--accent-rgb),.55)}
 .brand h1{margin:0;font-family:var(--f-display);font-size:17px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap;text-shadow:0 0 12px rgba(var(--accent-rgb),.45)}
-.brand-sub{display:flex;align-items:center;gap:6px;font-family:var(--f-mono);font-size:11px;letter-spacing:.12em;color:var(--muted)}
 .pulse{width:7px;height:7px;border-radius:50%;background:var(--good);box-shadow:0 0 8px var(--good);animation:pulse 2.4s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.35}}
 .top-right{display:flex;align-items:center;gap:12px}
@@ -753,3 +752,36 @@ body.tm-open{overflow:hidden}
 .g-setup .g-imp{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0 10px}
 .g-head .filters{flex-wrap:wrap;overflow:visible}
 .g-daynav .btn[data-n]:not([data-n="0"]){font-size:22px;font-family:var(--f-mono);min-width:48px}
+
+/* ===================== Phase 3 · sync & backup ===================== */
+.brand-sub{all:unset;display:flex;align-items:center;gap:6px;font-family:var(--f-mono);font-size:11px;letter-spacing:.12em;color:var(--muted);cursor:pointer;padding:4px 0;border-radius:6px}
+.brand-sub:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.brand-sub:hover #sys-line{color:var(--accent)}
+#sys-btn[data-s="warn"] .pulse{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+#sys-btn[data-s="bad"] .pulse{background:var(--danger);box-shadow:0 0 8px var(--danger)}
+.bad{color:var(--danger)}
+button.sys-item{all:unset;box-sizing:border-box;cursor:pointer;padding:10px;border-radius:10px;border:1px solid var(--line);min-width:0;display:block}
+button.sys-item:hover{border-color:var(--line-strong)}
+button.sys-item:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sys-item .ro-d{color:var(--muted);overflow-wrap:anywhere}
+.sy-sec{padding:12px 0;border-top:1px solid var(--line)}
+.sy-sec:first-of-type{border-top:0;padding-top:4px}
+.sy-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sy-state{font-family:var(--f-mono);font-size:12px;letter-spacing:.12em;color:var(--muted)}
+.sy-state.ok{color:var(--good)} .sy-state.warn{color:var(--warn)} .sy-state.bad{color:var(--danger)}
+.sy-d{margin:6px 0 10px;font-size:14.5px;color:var(--muted);overflow-wrap:anywhere}
+.sy-line{margin:0 0 10px;font-size:16px;overflow-wrap:anywhere}
+.sy-line b{color:var(--accent);font-weight:600}
+.sy-msg{margin:0 0 10px;padding:8px 12px;border-radius:8px;border:1px solid rgba(61,255,168,.35);background:rgba(61,255,168,.06);font-size:15px}
+.sy-msg.bad{border-color:rgba(255,77,94,.45);background:rgba(255,77,94,.07);color:var(--danger)}
+.sy-form{display:flex;gap:8px}
+.sy-form .field{flex:1;min-width:0;font-size:17px}
+.sy-form .btn{flex:none}
+#sy-code{font-family:var(--f-mono);letter-spacing:.3em}
+.sy-alt{display:inline-block;margin:10px 0 0}
+.sy-snaps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.sy-snaps li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 6px 6px 12px;border:1px solid var(--line);border-radius:10px;font-size:16px}
+.sy-snaps em{font-style:normal;color:var(--muted);font-family:var(--f-mono);font-size:12px;margin-left:8px}
+.sy-snaps .btn{min-height:38px;padding:0 12px}
+.sy-head .flabel{flex:1;min-width:0}
+.sy-state{white-space:nowrap;flex:none}

@@ -14,3 +14,33 @@ A personal command center for work, training and Year 31 goals. It's a Progressi
 - [x] 2.5 Goals engine (Year 31 setup is imported privately, never in this public code)
 - [ ] 2.5b Stocks: live-ish holdings and watchlist (Finnhub)
 - [ ] 2.6 Home dashboard on real data
+- [x] 3 Sync across devices (Supabase, email code sign-in), offline mode, backup file + 7-day reminder + daily snapshots
+
+## Supabase setup (one time)
+Run this in Supabase → SQL Editor. It creates one private table; Row Level Security means each signed-in person only ever sees their own rows.
+
+```sql
+create table public.items (
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  id text not null,
+  data jsonb not null,
+  updated_at timestamptz not null,
+  deleted boolean not null default false,
+  server_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+alter table public.items enable row level security;
+create policy "own rows" on public.items for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+create function public.set_server_at() returns trigger language plpgsql as $$
+begin
+  if tg_op = 'UPDATE' and new.updated_at < old.updated_at then return null; end if;
+  new.server_at := now();
+  return new;
+end $$;
+create trigger items_server_at before insert or update on public.items
+  for each row execute function public.set_server_at();
+create index items_server_at_idx on public.items (user_id, server_at);
+```
+
+Then: Authentication → Email Templates → "Magic Link" and "Confirm signup": add `Your code: {{ .Token }}` to each.

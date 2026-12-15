@@ -18,7 +18,7 @@
       <span class="brand-mark" aria-hidden="true"></span>
       <div>
         <h1>Command Center</h1>
-        <div class="brand-sub"><span class="pulse" aria-hidden="true"></span><span id="sys-line">SYSTEMS ONLINE</span></div>
+        <button type="button" class="brand-sub" id="sys-btn" aria-label="Sync and backup"><span class="pulse" aria-hidden="true"></span><span id="sys-line">SYSTEMS ONLINE</span></button>
       </div>
     </div>
     <div class="top-right">
@@ -41,7 +41,7 @@
     <a href="#goals" data-view="goals"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg><span>Goals</span></a>
   </nav>
 
-  <div class="notice" id="notice">Preview · step 2.5 · to-dos, meetings, training and goals are real and saved on this device · panels marked SAMPLE are placeholders</div>
+  <div class="notice" id="notice">Preview · phase 3 · your data saves on this device and syncs when you sign in (tap the status line under the title) · panels marked SAMPLE are placeholders</div>
 
   <main id="view" tabindex="-1"></main>
 
@@ -55,6 +55,11 @@
 
   <script src="data.js"></script>
   <script src="plan.js"></script>
+  <script src="sync.js"></script>
   <script src="app.js"></script>
+  <script>
+    // Offline helper: keeps a copy of the app on this device
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("sw.js").catch(function () {});
+  </script>
 </body>
 </html>

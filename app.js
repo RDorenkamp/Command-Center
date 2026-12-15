@@ -1,7 +1,7 @@
 /* =========================================================
    COMMAND CENTER — app code
-   Step 2.1: the shell and the look, with SAMPLE data.
-   Nothing is saved yet; real data arrives in steps 2.2+.
+   Step 2.2: real to-dos, saved on this device.
+   Meetings, training, goals and health are still SAMPLE data.
    ========================================================= */
 (function () {
   "use strict";
@@ -23,16 +23,18 @@
     const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
     return Math.ceil(((t - y0) / 864e5 + 1) / 7);
   }
+  /* dates as "YYYY-MM-DD" text, in your local time */
+  const ymd = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  const parseYmd = (s) => { const p = s.split("-").map(Number); return new Date(p[0], p[1] - 1, p[2]); };
+  const todayS = () => ymd(now());
+  const addDaysS = (s, n) => { const d = parseYmd(s); d.setDate(d.getDate() + n); return ymd(d); };
+  const dayName = (s) => parseYmd(s).toLocaleDateString("en-US", { weekday: "short" });
+  const fmtShort = (s) => parseYmd(s).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const db = window.CCDB;
   const CHECK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
 
   /* ---------- SAMPLE DATA (replaced by your real data later) ---------- */
   const sample = {
-    top3: [
-      { id: 1, title: "Finalize equipment rollout schedule", done: false },
-      { id: 2, title: "Review Q1 budget with finance", done: false },
-      { id: 3, title: "Call back the shop foreman", done: true },
-    ],
-    tasksToday: { done: 4, total: 7 },
     meetings: [
       { title: "Field leadership sync", start: atToday(9, 30), mins: 45, where: "Teams", who: "6 attendees" },
       { title: "Vendor demo: telematics", start: atToday(13, 0), mins: 60, where: "Conf room B", who: "4 attendees" },
@@ -55,16 +57,10 @@
       { name: "Launch fleet tracking at 3 sites", area: "work", pct: 66, pace: 60 },
       { name: "Save for the house fund", area: "personal", pct: 54, pace: 50 },
     ],
-    weekDone: [6, 9, 4, 7, 5, 0, 0], // to-dos finished, Mon..Sun
     health: [
       { k: "Sleep", v: "7.2", unit: "hr", d: "+0.4", dir: "up", series: [6.1, 6.8, 6.5, 7.4, 6.9, 7.0, 7.2] },
       { k: "Weight", v: "196", unit: "lb", d: "−1.6", dir: "up", series: [198, 197.8, 197.5, 197.6, 196.9, 196.4, 196] },
       { k: "Steps", v: "8.4", unit: "k", d: "−0.9", dir: "down", series: [9.8, 10.2, 7.5, 9.1, 8.8, 9.3, 8.4] },
-    ],
-    alerts: [
-      { type: "over", text: "Submit safety audit report", meta: "Overdue 2 days · Work" },
-      { type: "wait", text: "Waiting on Mike: rental quotes", meta: "Follow up today" },
-      { type: "wait", text: "Waiting on dentist: appointment time", meta: "Follow up Thu · Personal" },
     ],
     lastBackupDays: 9,
     // Year 31 life areas, 0-100 (sample) and where you want to be
@@ -138,25 +134,34 @@
   function renderHome() {
     const d = now(), h = d.getHours();
     const greet = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
-    const openTop = sample.top3.filter((t) => !t.done).length;
+    const t = todayS();
+    const top = top3Today(), openTop = top.filter(isOpen).length;
+    const allT = todos();
+    const doneToday = allT.filter((i) => !isOpen(i) && i.doneAt && ymd(new Date(i.doneAt)) === t).length;
+    const dueToday = allT.filter(isToday).length;
+    // suggestions to fill the top 3: overdue, high, due/planned today
+    const sugg = top.length >= 3 ? [] : allT.filter((i) => isOpen(i) && i.top3 !== t && (isToday(i) || i.priority === "high"))
+      .sort((a, b) => (isOverdue(b) - isOverdue(a)) || ((b.priority === "high") - (a.priority === "high")) || sortTodos(a, b)).slice(0, 3 - top.length);
 
     const avgGoal = Math.round(sample.goals.reduce((a, g) => a + g.pct, 0) / sample.goals.length);
-    const overdue = sample.alerts.filter((a) => a.type === "over").length;
+    const overdue = allT.filter(isOverdue).length;
     const hero = `<section class="panel core-hero span-all">
       <div class="core-wrap"><canvas id="core" aria-hidden="true"></canvas>
         <div class="core-label"><div class="core-name">CORE</div><div class="core-sub">${esc(d.toLocaleDateString("en-US", { weekday: "long" }))} briefing · ready</div></div></div>
       <div class="core-body">
       <p class="hero-greet">${greet}.</p>
-      <p class="hero-sub">${openTop ? openTop + " of your top 3 still open" : "Top 3 cleared. Nice work."} · ${sample.meetings.length} meetings today</p>
-      <ol class="top3">${sample.top3.map((t, i) => `<li class="${t.done ? "done" : ""}">
-        <span class="num">0${i + 1}</span><span class="txt">${esc(t.title)}</span>
-        <button class="check" data-act="top3" data-id="${t.id}" aria-label="${t.done ? "Mark not done" : "Mark done"}: ${esc(t.title)}">${CHECK}</button></li>`).join("")}</ol>
+      <p class="hero-sub">${!top.length ? "Pick your top 3 for today" : openTop ? openTop + " of your top 3 still open" : "Top 3 cleared. Nice work."} · ${dueToday} to-do${dueToday === 1 ? "" : "s"} on today</p>
+      ${top.length ? `<ol class="top3">${top.map((i, n) => `<li class="${isOpen(i) ? "" : "done"}">
+        <span class="num">0${n + 1}</span><button class="txt" data-act="edit" data-id="${esc(i.id)}">${esc(i.title)}</button>
+        <button class="check" data-act="toggle" data-id="${esc(i.id)}" aria-label="${isOpen(i) ? "Mark done" : "Mark not done"}: ${esc(i.title)}">${CHECK}</button></li>`).join("")}</ol>` : ""}
+      ${sugg.length ? `<div class="sugg"><div class="sugg-label">${top.length ? "Fill the rest" : "Suggested"}: tap the star</div><ul class="todo-list">${sugg.map((i) => todoRow(i)).join("")}</ul></div>` : ""}
+      ${!top.length && !sugg.length ? `<div class="empty">${allT.length ? "Star up to 3 to-dos to make them today's focus." : "No to-dos yet."} <button class="linkbtn" data-act="${allT.length ? "go-todos" : "new"}">${allT.length ? "Open to-dos" : "Add your first one"}</button></div>` : ""}
       </div>
     </section>`;
 
     const kpi = (k, v, unit, sub, color) => `<div class="kpi" style="--kc:${color}"><div class="kpi-k">${k}</div><div class="kpi-v">${v}${unit ? `<small>${unit}</small>` : ""}</div><div class="kpi-d">${sub}</div></div>`;
     const kpis = `<section class="kpis span-all" aria-label="Key numbers">
-      ${kpi("To-dos", sample.tasksToday.done, "/" + sample.tasksToday.total, "done today", "var(--c1)")}
+      ${kpi("To-dos", doneToday, "/" + (doneToday + dueToday), "done today", "var(--c1)")}
       ${kpi("Meetings", sample.meetings.length, "", "on today", "var(--c2)")}
       ${kpi("Overdue", overdue, "", overdue ? "needs action" : "all clear", overdue ? "var(--danger)" : "var(--c3)")}
       ${kpi("Training", sample.trainingWeek.done, "/" + sample.trainingWeek.planned, "this week", "var(--c3)")}
@@ -164,7 +169,7 @@
       ${kpi("Backup", sample.lastBackupDays, "d", "since last", sample.lastBackupDays > 7 ? "var(--warn)" : "var(--c3)")}
     </section>`;
 
-    const balance = panel("Life balance", "YEAR 31 AREAS", radar(sample.balance));
+    const balance = panel("Life balance", "SAMPLE", radar(sample.balance));
 
     const upcoming = sample.meetings.filter((m) => m.start.getTime() + m.mins * 6e4 > d.getTime());
     const next = upcoming[0];
@@ -179,33 +184,35 @@
     } else {
       meetBody = `<div class="meet-time">CLEAR</div><div class="meet-meta">No more meetings today.</div>`;
     }
-    const meeting = panel("Next meeting", "", meetBody);
+    const meeting = panel("Next meeting", "SAMPLE", meetBody);
 
     const wo = sample.workout;
-    const workout = panel("Today's training", `${sample.trainingWeek.done}/${sample.trainingWeek.planned} THIS WEEK`,
+    const workout = panel("Today's training", "SAMPLE",
       `<p class="wo-name">${esc(wo.name)}</p><p class="wo-meta">${esc(wo.meta)}</p>
        <ul class="ex-list">${wo.exercises.map((e) => `<li><span>${esc(e.name)}</span><span class="rx">${esc(e.rx)}</span></li>`).join("")}</ul>
        <a class="btn primary block" href="#training">Start workout</a>`);
 
-    const goals = panel("Year 31 goals", "LINE = ON PACE", sample.goals.map((g) => {
+    const goals = panel("Year 31 goals", "SAMPLE · LINE = ON PACE", sample.goals.map((g) => {
       const behind = g.pct < g.pace;
       return `<div class="goal"><div class="goal-row"><span class="goal-name">${esc(g.name)}<span class="goal-area">${g.area}</span></span><span class="goal-pct">${g.pct}%</span></div>
         <div class="bar ${g.area === "personal" ? "personal" : ""}"><i style="width:${g.pct}%"></i><span class="pace" style="left:${g.pace}%"></span></div>
         <div class="goal-note ${behind ? "behind" : ""}">${behind ? "Behind pace by " + (g.pace - g.pct) + " pts" : "On or ahead of pace"}</div></div>`;
     }).join(""));
 
-    const daysSoFarIdx = (now().getDay() + 6) % 7;
-    const total = sample.weekDone.filter((v, i) => i <= daysSoFarIdx).reduce((a, b) => a + b, 0);
-    const daysSoFar = (now().getDay() + 6) % 7 + 1;
-    const chart = panel("Output", "TO-DOS FINISHED · THIS WEEK", weekChart(sample.weekDone) +
-      `<div class="chart-sum"><span>Total <b>${total}</b></span><span>Daily avg <b>${(total / daysSoFar).toFixed(1)}</b></span><span>Best <b>${Math.max(...sample.weekDone.filter((v, i) => i <= daysSoFarIdx))}</b></span></div>`);
+    const daysSoFarIdx = (now().getDay() + 6) % 7, monday = addDaysS(t, -daysSoFarIdx);
+    const weekDone = [0, 1, 2, 3, 4, 5, 6].map((n) => { const day = addDaysS(monday, n); return allT.filter((i) => !isOpen(i) && i.doneAt && ymd(new Date(i.doneAt)) === day).length; });
+    const total = weekDone.reduce((a, b) => a + b, 0);
+    const chart = panel("Output", "TO-DOS FINISHED · THIS WEEK", weekChart(weekDone) +
+      `<div class="chart-sum"><span>Total <b>${total}</b></span><span>Daily avg <b>${(total / (daysSoFarIdx + 1)).toFixed(1)}</b></span><span>Best <b>${Math.max(...weekDone)}</b></span></div>`);
 
-    const health = panel("Health", "7-DAY TREND", `<div class="readouts">${sample.health.map((m, i) => `<div class="readout">
+    const health = panel("Health", "SAMPLE · 7 DAYS", `<div class="readouts">${sample.health.map((m, i) => `<div class="readout">
       <div class="ro-k">${esc(m.k)}</div><div class="ro-v">${esc(m.v)}<small>${esc(m.unit)}</small></div>
       <div class="ro-d ${m.dir}">${esc(m.d)} <span style="color:var(--muted)">7d</span></div>${sparkline(m.series, ["var(--c2)", "var(--c3)", "var(--c4)"][i])}</div>`).join("")}</div>`);
 
-    const alerts = panel("Alerts", `${sample.alerts.length} ACTIVE`, `<ul class="alerts">${sample.alerts.map((a) =>
-      `<li class="${a.type}"><span class="dot" aria-hidden="true"></span><span>${esc(a.text)}<span class="a-meta">${esc(a.meta)}</span></span></li>`).join("")}</ul>`);
+    const al = allT.filter(isOverdue).sort(sortTodos).map((i) => ({ i, type: "over" }))
+      .concat(allT.filter((i) => isOpen(i) && i.waitingOn && !isOverdue(i) && (!i.due || i.due <= addDaysS(t, 2))).sort(sortTodos).map((i) => ({ i, type: "wait" })));
+    const alerts = panel("Alerts", al.length ? `${al.length} ACTIVE` : "ALL CLEAR", al.length ? `<ul class="alerts">${al.slice(0, 6).map(({ i, type }) =>
+      `<li class="${type}"><span class="dot" aria-hidden="true"></span><button class="a-txt" data-act="edit" data-id="${esc(i.id)}">${esc(type === "wait" ? "Waiting on " + i.waitingOn + ": " + i.title : i.title)}<span class="a-meta">${type === "over" ? "Overdue since " + fmtShort(i.due) : i.due ? "Follow up " + (i.due === t ? "today" : fmtShort(i.due)) : "No follow-up date"}${i.area === "personal" ? " · Personal" : ""}</span></button></li>`).join("")}</ul>${al.length > 6 ? `<a class="p-link" href="#todos">+${al.length - 6} more</a>` : ""}` : `<div class="empty">Nothing overdue and nobody to chase.</div>`);
 
     const bk = sample.lastBackupDays;
     const system = panel("System", "", `<div class="sys">
@@ -216,16 +223,264 @@
     return `<div class="grid">${hero}${kpis}${meeting}${workout}${goals}${balance}${chart}${health}${alerts}${system}</div>`;
   }
 
+
+  /* =========================================================
+     TO-DOS
+     ========================================================= */
+  const AREAS = { work: "Work", personal: "Personal" };
+  let scope = store.get("cc-scope") || "all";            // all | work | personal
+  let todoFilter = store.get("cc-todo-filter") || "today"; // today | upcoming | waiting | all | done
+  let projFilter = "";
+  let lastArea = store.get("cc-last-area") || "work";
+
+  const todos = () => db.all().filter((i) => i.kind === "todo");
+  const inScope = (i) => scope === "all" || (i.area || "work") === scope;
+  const isOpen = (i) => i.status !== "done";
+  const isOverdue = (i) => isOpen(i) && i.due && i.due < todayS();
+  const isToday = (i) => {
+    const t = todayS();
+    return isOpen(i) && ((i.due && i.due <= t) || (i.planDay && i.planDay <= t) || i.top3 === t);
+  };
+  function sortTodos(a, b) {
+    const ad = a.due || a.planDay || "9999", bd = b.due || b.planDay || "9999";
+    if (ad !== bd) return ad < bd ? -1 : 1;
+    const ap = a.priority === "high" ? 0 : 1, bp = b.priority === "high" ? 0 : 1;
+    if (ap !== bp) return ap - bp;
+    return (a.createdAt || "") < (b.createdAt || "") ? -1 : 1;
+  }
+  const projects = () => [...new Set(todos().map((i) => (i.project || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const people = () => [...new Set(todos().map((i) => (i.waitingOn || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const top3Today = () => todos().filter((i) => i.top3 === todayS()).sort((a, b) => (a.top3At || "") < (b.top3At || "") ? -1 : 1);
+
+  function dueLabel(i) {
+    if (!i.due) return "";
+    const t = todayS(), word = i.waitingOn ? "Follow up" : "Due";
+    if (isOpen(i) && i.due < t) {
+      const days = Math.round((parseYmd(t) - parseYmd(i.due)) / 864e5);
+      return `<span class="due over">${i.waitingOn ? "Follow-up overdue" : "Overdue"} ${days}d</span>`;
+    }
+    if (i.due === t) return `<span class="due soon">${word} today</span>`;
+    if (i.due === addDaysS(t, 1)) return `<span class="due soon">${word} tomorrow</span>`;
+    if (i.due <= addDaysS(t, 6)) return `<span class="due">${word} ${dayName(i.due)}</span>`;
+    return `<span class="due">${word} ${fmtShort(i.due)}</span>`;
+  }
+  function planLabel(i) {
+    if (!i.planDay || !isOpen(i)) return "";
+    const t = todayS();
+    if (i.planDay < t) return `<span class="pill plan late">Planned ${fmtShort(i.planDay)}</span>`;
+    if (i.planDay === t) return `<span class="pill plan">Do today</span>`;
+    return `<span class="pill plan">Do ${i.planDay <= addDaysS(t, 6) ? dayName(i.planDay) : fmtShort(i.planDay)}</span>`;
+  }
+  const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
+  const NOTE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 9h8M8 13h8M8 17h5"/></svg>';
+
+  function todoRow(i, opts) {
+    opts = opts || {};
+    const done = !isOpen(i), star = i.top3 === todayS();
+    const meta = [
+      i.priority === "high" && !done ? '<span class="pill hi">High</span>' : "",
+      i.waitingOn && !done ? `<span class="pill wait">Waiting on ${esc(i.waitingOn)}</span>` : "",
+      done ? "" : dueLabel(i),
+      planLabel(i),
+      i.project ? `<span class="chip proj">${esc(i.project)}</span>` : "",
+      scope === "all" && i.area === "personal" ? '<span class="chip personal">Personal</span>' : "",
+      i.notes ? `<span class="has-note" title="Has notes">${NOTE}</span>` : "",
+      done && i.doneAt ? `<span class="due">Done ${fmtShort(ymd(new Date(i.doneAt)))}</span>` : "",
+    ].filter(Boolean).join("");
+    return `<li class="todo${done ? " done" : ""}${i.waitingOn && !done ? " waiting" : ""}${i.priority === "high" && !done ? " high" : ""}">
+      <button class="check" data-act="toggle" data-id="${esc(i.id)}" aria-label="${done ? "Mark not done" : "Mark done"}: ${esc(i.title)}">${CHECK}</button>
+      <button class="t-main" data-act="edit" data-id="${esc(i.id)}"><span class="t-title">${esc(i.title)}</span>${meta ? `<span class="t-meta">${meta}</span>` : ""}</button>
+      ${done || opts.noStar ? "" : `<button class="star" data-act="star" data-id="${esc(i.id)}" aria-pressed="${star}" aria-label="${star ? "Remove from" : "Add to"} today's top 3">${STAR}</button>`}
+    </li>`;
+  }
+  const group = (label, list, cls) => list.length ? `<div class="tgroup ${cls || ""}"><h3 class="tg-label">${label} <span class="n">${list.length}</span></h3><ul class="todo-list">${list.map((i) => todoRow(i)).join("")}</ul></div>` : "";
+
+  function renderTodos() {
+    const all = todos().filter(inScope).filter((i) => !projFilter || i.project === projFilter);
+    const open = all.filter(isOpen).sort(sortTodos);
+    const t = todayS();
+    const counts = {
+      today: open.filter(isToday).length,
+      upcoming: open.filter((i) => !isToday(i) && (i.due || i.planDay)).length,
+      waiting: open.filter((i) => i.waitingOn).length,
+      all: open.length,
+      done: all.filter((i) => !isOpen(i)).length,
+    };
+    let body = "";
+    if (todoFilter === "today") {
+      const today = open.filter(isToday);
+      body = group("Overdue", today.filter(isOverdue), "over") + group("Today", today.filter((i) => !isOverdue(i)));
+    } else if (todoFilter === "upcoming") {
+      const up = open.filter((i) => !isToday(i) && (i.due || i.planDay));
+      body = group("Tomorrow", up.filter((i) => (i.due || i.planDay) === addDaysS(t, 1))) +
+        group("Next 7 days", up.filter((i) => { const d = i.due || i.planDay; return d > addDaysS(t, 1) && d <= addDaysS(t, 7); })) +
+        group("Later", up.filter((i) => (i.due || i.planDay) > addDaysS(t, 7)));
+    } else if (todoFilter === "waiting") {
+      body = group("Waiting on someone", open.filter((i) => i.waitingOn), "wait");
+    } else if (todoFilter === "all") {
+      body = group("Overdue", open.filter(isOverdue), "over") + group("Today", open.filter((i) => isToday(i) && !isOverdue(i))) +
+        group("Scheduled", open.filter((i) => !isToday(i) && (i.due || i.planDay))) + group("No date", open.filter((i) => !i.due && !i.planDay));
+    } else {
+      const done = all.filter((i) => !isOpen(i)).sort((a, b) => (a.doneAt || "") < (b.doneAt || "") ? 1 : -1).slice(0, 60);
+      body = group("Finished", done, "fin");
+    }
+    if (!body) {
+      const msg = { today: todos().length ? "Nothing due today. Clear deck." : "No to-dos yet. Type one above or tap +.", upcoming: "Nothing scheduled ahead.", waiting: "You're not waiting on anyone.", all: "No open to-dos.", done: "Nothing finished yet." }[todoFilter];
+      body = `<div class="empty">${msg}</div>`;
+    }
+    const fchip = (id, label) => `<button type="button" class="fchip" data-act="tfilter" data-f="${id}" aria-pressed="${todoFilter === id}">${label}<span class="n">${counts[id]}</span></button>`;
+    const projs = projects();
+    return `<section class="panel todo-panel">
+      <div class="p-head"><h2 class="p-title">To-dos</h2>${scopeSeg()}</div>
+      <form class="quick-add" id="qa-form" autocomplete="off">
+        <label class="sr" for="qa-text">New to-do</label>
+        <input id="qa-text" class="field" placeholder="Add a to-do and press Enter" enterkeyhint="done">
+        <button class="btn primary" type="submit" aria-label="Add">Add</button>
+      </form>
+      <div class="filters" role="group" aria-label="Show">${fchip("today", "Today")}${fchip("upcoming", "Upcoming")}${fchip("waiting", "Waiting")}${fchip("all", "All open")}${fchip("done", "Done")}</div>
+      ${projs.length ? `<div class="proj-filter"><label for="proj-filter">Project</label><select id="proj-filter" class="field small"><option value="">All projects</option>${projs.map((p) => `<option${p === projFilter ? " selected" : ""}>${esc(p)}</option>`).join("")}</select></div>` : ""}
+      ${body}
+    </section>`;
+  }
+  function scopeSeg() {
+    const b = (id, label) => `<button type="button" data-act="scope" data-s="${id}" aria-pressed="${scope === id}">${label}</button>`;
+    return `<div class="seg" role="group" aria-label="Work or personal">${b("all", "All")}${b("work", "Work")}${b("personal", "Personal")}</div>`;
+  }
+
+  /* ---------- actions ---------- */
+  function toggleDone(id) {
+    const i = db.get(id); if (!i) return;
+    if (isOpen(i)) {
+      db.update(id, { status: "done", doneAt: new Date().toISOString() });
+      toast("Done: " + i.title, "Undo", () => db.update(id, { status: "open", doneAt: null }));
+    } else db.update(id, { status: "open", doneAt: null });
+  }
+  function toggleStar(id) {
+    const i = db.get(id); if (!i) return;
+    if (i.top3 === todayS()) { db.update(id, { top3: null }); return; }
+    if (top3Today().filter(isOpen).length >= 3) { toast("Top 3 is full. Unstar one first."); return; }
+    db.update(id, { top3: todayS(), top3At: new Date().toISOString() });
+  }
+  function quickAdd(title) {
+    title = title.trim(); if (!title) return;
+    const fields = { title, status: "open", priority: "normal", area: scope !== "all" ? scope : lastArea, project: projFilter || "" };
+    if (todoFilter === "today") fields.planDay = todayS();
+    db.add(fields);
+    toast(todoFilter === "today" ? "Added to today" : "Added");
+  }
+
+  /* ---------- editor sheet (new or edit) ---------- */
+  let sheetState = null;
+  function openEditor(id) {
+    const i = id ? db.get(id) : null;
+    sheetState = i ? Object.assign({}, i) : { id: null, title: "", notes: "", area: scope !== "all" ? scope : lastArea, project: projFilter || "", due: null, planDay: view === "todos" && todoFilter === "today" ? todayS() : null, priority: "normal", waitingOn: "", top3: null };
+    sheetState.confirmDel = false;
+    drawSheet(true);
+  }
+  function chipRow(field, label, opts) {
+    const cur = sheetState[field];
+    return `<div class="frow"><span class="flabel">${label}</span><div class="dchips">${opts.map(([v, l]) => `<button type="button" class="dchip" data-sf="${field}" data-v="${v}" aria-pressed="${cur === v || (!cur && v === "")}">${l}</button>`).join("")}
+      <input type="date" class="field small" data-sfi="${field}" value="${esc(cur || "")}" aria-label="${label}: pick a date"></div></div>`;
+  }
+  function drawSheet(first) {
+    const st = sheetState, root = $("#sheet-root");
+    if (!st) { root.innerHTML = ""; document.body.classList.remove("sheet-open"); return; }
+    const t = todayS();
+    const nextMon = addDaysS(t, ((8 - parseYmd(t).getDay()) % 7) || 7);
+    const dueOpts = [["", "None"], [t, "Today"], [addDaysS(t, 1), "Tomorrow"], [nextMon, "Next Mon"]];
+    const planOpts = [["", "None"], [t, "Today"], [addDaysS(t, 1), "Tmrw"]].concat([2, 3, 4, 5, 6].map((n) => [addDaysS(t, n), dayName(addDaysS(t, n))]));
+    const starOn = st.top3 === t;
+    root.innerHTML = `<div class="sheet-backdrop" data-sact="close"></div>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <div class="sheet-grip" aria-hidden="true"></div>
+        <div class="p-head"><h2 class="p-title" id="sheet-title">${st.id ? "Edit to-do" : "New to-do"}</h2><button type="button" class="icon-btn" data-sact="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <label class="sr" for="sf-title">Title</label>
+        <textarea id="sf-title" class="field title-in" rows="2" placeholder="What needs doing?">${esc(st.title)}</textarea>
+        <div class="frow"><span class="flabel">Area</span><div class="seg">${Object.keys(AREAS).map((a) => `<button type="button" data-sf="area" data-v="${a}" aria-pressed="${(st.area || "work") === a}">${AREAS[a]}</button>`).join("")}</div>
+          <button type="button" class="btn toggle hi" data-sf="priority" data-v="${st.priority === "high" ? "normal" : "high"}" aria-pressed="${st.priority === "high"}">High</button>
+          <button type="button" class="btn toggle" data-sf="top3" data-v="${starOn ? "" : t}" aria-pressed="${starOn}">${STAR} Top 3</button></div>
+        ${chipRow("planDay", "Do on", planOpts)}
+        ${chipRow("due", st.waitingOn ? "Follow up" : "Due", dueOpts)}
+        <div class="frow two">
+          <label class="flabel col" for="sf-project">Project<input id="sf-project" class="field" list="dl-projects" placeholder="None" value="${esc(st.project || "")}"></label>
+          <label class="flabel col" for="sf-wait">Waiting on<input id="sf-wait" class="field" list="dl-people" placeholder="Nobody" value="${esc(st.waitingOn || "")}"></label>
+        </div>
+        <label class="flabel col" for="sf-notes">Notes<textarea id="sf-notes" class="field" rows="3" placeholder="Details, links, phone numbers…">${esc(st.notes || "")}</textarea></label>
+        <datalist id="dl-projects">${projects().map((p) => `<option value="${esc(p)}">`).join("")}</datalist>
+        <datalist id="dl-people">${people().map((p) => `<option value="${esc(p)}">`).join("")}</datalist>
+        <div class="sheet-actions">
+          ${st.id ? `<button type="button" class="btn danger${st.confirmDel ? " armed" : ""}" data-sact="delete">${st.confirmDel ? "Tap again to delete" : "Delete"}</button>` : ""}
+          <span class="grow"></span>
+          <button type="button" class="btn" data-sact="close">Cancel</button>
+          <button type="button" class="btn primary" data-sact="save">${st.id ? "Save" : "Add"}</button>
+        </div>
+      </div>`;
+    document.body.classList.add("sheet-open");
+    if (first) { const ti = $("#sf-title"); ti.focus(); ti.setSelectionRange(ti.value.length, ti.value.length); }
+  }
+  function readSheetInputs() {
+    const st = sheetState; if (!st) return;
+    const g = (id) => { const el = $(id); return el ? el.value : ""; };
+    st.title = g("#sf-title"); st.project = g("#sf-project").trim(); st.waitingOn = g("#sf-wait").trim(); st.notes = g("#sf-notes");
+  }
+  function closeSheet() { sheetState = null; drawSheet(); const f = $("#fab"); if (f && view !== "todos") f.focus(); }
+  function saveSheet() {
+    readSheetInputs();
+    const st = sheetState, title = st.title.trim().replace(/\s+/g, " ");
+    if (!title) { toast("Give it a title first."); $("#sf-title").focus(); return; }
+    if (st.top3 === todayS() && !(st.id && (db.get(st.id) || {}).top3 === todayS()) && top3Today().filter(isOpen).length >= 3) {
+      toast("Top 3 is full, so it wasn't starred."); st.top3 = null;
+    }
+    const fields = { title, notes: st.notes, area: st.area || "work", project: st.project, due: st.due || null, planDay: st.planDay || null,
+      priority: st.priority || "normal", waitingOn: st.waitingOn, top3: st.top3 || null };
+    if (fields.top3 && !(st.id && (db.get(st.id) || {}).top3At)) fields.top3At = new Date().toISOString();
+    lastArea = fields.area; store.set("cc-last-area", lastArea);
+    if (st.id) { db.update(st.id, fields); toast("Saved"); }
+    else { db.add(Object.assign({ status: "open" }, fields)); toast("Added"); }
+    closeSheet();
+  }
+  $("#sheet-root").addEventListener("click", (e) => {
+    const a = e.target.closest("[data-sact]");
+    if (a) {
+      const act = a.dataset.sact;
+      if (act === "close") closeSheet();
+      else if (act === "save") saveSheet();
+      else if (act === "delete") {
+        if (!sheetState.confirmDel) { readSheetInputs(); sheetState.confirmDel = true; drawSheet(); return; }
+        const id = sheetState.id, title = sheetState.title; db.remove(id); closeSheet();
+        toast("Deleted: " + title, "Undo", () => db.restore(id));
+      }
+      return;
+    }
+    const f = e.target.closest("[data-sf]");
+    if (f) { readSheetInputs(); sheetState[f.dataset.sf] = f.dataset.v || null; sheetState.confirmDel = false; drawSheet(); }
+  });
+  $("#sheet-root").addEventListener("change", (e) => {
+    const f = e.target.dataset.sfi;
+    if (f) { readSheetInputs(); sheetState[f] = e.target.value || null; drawSheet(); }
+  });
+  $("#sheet-root").addEventListener("input", (e) => {
+    if (e.target.id === "sf-wait") { // label switches between Due and Follow up
+      const had = !!sheetState.waitingOn; readSheetInputs();
+      if (had !== !!sheetState.waitingOn) { const pos = e.target.selectionStart; drawSheet(); const el = $("#sf-wait"); el.focus(); el.setSelectionRange(pos, pos); }
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (!sheetState) return;
+    if (e.key === "Escape") closeSheet();
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) saveSheet();
+    if (e.key === "Enter" && e.target.id === "sf-title" && !e.shiftKey) { e.preventDefault(); saveSheet(); }
+  });
+
   /* ---------- other sections: placeholders until their build step ---------- */
   const SOON = {
-    todos: { step: "2.2", title: "To-dos", desc: "Your Field Book to-do features, rebuilt for this app.", items: ["Quick capture from the + button", "Due dates and a High flag", "Projects and \"waiting on\" a person", "Plan-a-day chips"] },
     meetings: { step: "2.3", title: "Meetings", desc: "Meeting notes that turn action items into to-dos.", items: ["Date, attendees and agenda", "Notes with AI: lines that become to-dos", "Upcoming meetings on Home"] },
     training: { step: "2.4", title: "Training", desc: "Workout plan and logging, built for the iPad.", items: ["Training mode with big buttons", "Set-by-set logging", "Last-time numbers", "Progress charts"] },
     goals: { step: "2.5", title: "Year 31 goals", desc: "Your Year 31 goals, habits and health numbers.", items: ["Goal progress rings with pace line", "Habit streaks", "Health numbers you log"] },
   };
   function renderSoon(key) {
     const s = SOON[key];
-    return `<section class="panel soon"><div class="code">MODULE OFFLINE · BUILD STEP ${s.step}</div>
+    return `<section class="panel offline-mod"><div class="code">MODULE OFFLINE · BUILD STEP ${s.step}</div>
       <h2>${esc(s.title)}</h2><p>${esc(s.desc)}</p><ul>${s.items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></section>`;
   }
 
@@ -236,7 +491,10 @@
     document.querySelectorAll(".tabs a").forEach((a) => {
       if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
-    $("#view").innerHTML = view === "home" ? renderHome() : renderSoon(view);
+    const a = document.activeElement, fid = a && a.id && $("#view").contains(a) ? a.id : null;
+    let s0 = null, s1 = null; if (fid) { try { s0 = a.selectionStart; s1 = a.selectionEnd; } catch (e) {} }
+    $("#view").innerHTML = view === "home" ? renderHome() : view === "todos" ? renderTodos() : renderSoon(view);
+    if (fid) { const el = document.getElementById(fid); if (el) { el.focus({ preventScroll: true }); try { if (s0 != null) el.setSelectionRange(s0, s1); } catch (e) {} } }
     startCore();
   }
   function route() {
@@ -252,17 +510,34 @@
   $("#view").addEventListener("click", (e) => {
     const b = e.target.closest("[data-act]");
     if (!b) return;
-    if (b.dataset.act === "top3") {
-      const t = sample.top3.find((x) => String(x.id) === b.dataset.id);
-      if (t) { t.done = !t.done; render(); }
-    }
+    const act = b.dataset.act, id = b.dataset.id;
+    if (act === "toggle") toggleDone(id);
+    else if (act === "star") toggleStar(id);
+    else if (act === "edit") openEditor(id);
+    else if (act === "tfilter") { todoFilter = b.dataset.f; store.set("cc-todo-filter", todoFilter); render(); }
+    else if (act === "scope") { scope = b.dataset.s; store.set("cc-scope", scope); render(); }
+    else if (act === "new") openEditor(null);
+    else if (act === "go-todos") location.hash = "#todos";
   });
-  let toastTimer;
-  function toast(msg) {
-    const t = $("#toast"); t.textContent = msg; t.hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 3000);
+  $("#view").addEventListener("submit", (e) => {
+    if (e.target.id !== "qa-form") return;
+    e.preventDefault(); const inp = $("#qa-text"); quickAdd(inp.value); inp.value = ""; inp.focus();
+  });
+  $("#view").addEventListener("change", (e) => {
+    if (e.target.id === "proj-filter") { projFilter = e.target.value; render(); }
+  });
+  let toastTimer, toastFn = null;
+  function toast(msg, actionLabel, fn) {
+    const t = $("#toast");
+    t.innerHTML = `<span>${esc(msg)}</span>` + (actionLabel ? `<button type="button" class="toast-btn">${esc(actionLabel)}</button>` : "");
+    toastFn = fn || null; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; toastFn = null; }, actionLabel ? 6000 : 2600);
   }
-  $("#fab").addEventListener("click", () => toast("Quick capture comes online in step 2.2."));
+  $("#toast").addEventListener("click", (e) => {
+    if (e.target.closest(".toast-btn") && toastFn) { const fn = toastFn; toastFn = null; fn(); $("#toast").hidden = true; }
+  });
+  $("#fab").addEventListener("click", () => openEditor(null));
+  db.onChange(() => render());
 
   /* ---------- themes (remembered on this device) ---------- */
   const THEMES = [

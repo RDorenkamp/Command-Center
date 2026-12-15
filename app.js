@@ -227,7 +227,11 @@
       .sort((a, b) => (isOverdue(b) - isOverdue(a)) || ((b.priority === "high") - (a.priority === "high")) || sortTodos(a, b)).slice(0, 3 - top.length);
 
     const avgGoal = Math.round(sample.goals.reduce((a, g) => a + g.pct, 0) / sample.goals.length);
-    const overdue = allT.filter(isOverdue).length;
+    // "Overdue" on the top line = anything past its date: a missed due date OR a missed "Do on" day (same as Alerts)
+    const pastDue = allT.filter(isOverdue).length;
+    const missedPlan = allT.filter((i) => isOpen(i) && !isOverdue(i) && i.planDay && i.planDay < t).length;
+    const overdue = pastDue + missedPlan;
+    const overdueSub = !overdue ? "all clear" : pastDue && missedPlan ? `${pastDue} due · ${missedPlan} planned` : missedPlan ? "missed plan day" : "needs action";
     const hero = `<section class="panel core-hero span-all">
       <div class="core-wrap${brief.on ? " speaking" : ""}" role="button" tabindex="0" data-act="brief" aria-label="${brief.on ? "Stop the spoken briefing" : "Play a spoken briefing"}">
         <div class="core-stage"><canvas id="core" aria-hidden="true"></canvas>
@@ -235,7 +239,7 @@
         <p class="core-cap" id="core-cap"${brief.on ? "" : " hidden"}>${captionHtml()}</p></div>
       <div class="core-body">
       <p class="hero-greet">${greet}.</p>
-      <p class="hero-sub">${!top.length ? "Pick your top 3 for today" : openTop ? openTop + " of your top 3 still open" : "Top 3 cleared. Nice work."} · ${dueToday} to-do${dueToday === 1 ? "" : "s"} · ${sample.meetings.length} meetings today</p>
+      <p class="hero-sub">${!top.length ? "Pick your top 3 for today" : openTop ? openTop + " of your top 3 still open" : "Top 3 cleared. Nice work."} · ${dueToday} to-do${dueToday === 1 ? "" : "s"}${overdue ? ` · <span class="hero-over">${overdue} overdue</span>` : ""} · ${sample.meetings.length} meetings today</p>
       ${top.length ? `<ol class="top3">${top.map((i, n) => `<li class="${isOpen(i) ? "" : "done"}">
         <span class="num">0${n + 1}</span><button class="txt" data-act="edit" data-id="${esc(i.id)}">${esc(i.title)}</button>
         <button class="check" data-act="toggle" data-id="${esc(i.id)}" aria-label="${isOpen(i) ? "Mark done" : "Mark not done"}: ${esc(i.title)}">${CHECK}</button></li>`).join("")}</ol>` : ""}
@@ -248,7 +252,7 @@
     const kpis = `<section class="kpis span-all" aria-label="Key numbers">
       ${kpi("To-dos", doneToday, "/" + (doneToday + dueToday), "done today", "var(--c1)")}
       ${(() => { const pd = portfolioDay(); return kpi("Portfolio", (pd.dp >= 0 ? "+" : "−") + Math.abs(pd.dp).toFixed(2), "%", money(pd.v, 0) + " · today", pd.dp >= 0 ? "var(--good)" : "var(--danger)"); })()}
-      ${kpi("Overdue", overdue, "", overdue ? "needs action" : "all clear", overdue ? "var(--danger)" : "var(--c3)")}
+      ${kpi("Overdue", overdue, "", overdueSub, overdue ? "var(--danger)" : "var(--c3)")}
       ${kpi("Training", sample.trainingWeek.done, "/" + sample.trainingWeek.planned, "this week", "var(--c3)")}
       ${kpi("Year 31", avgGoal, "%", "overall", "var(--c5)")}
       ${kpi("Backup", sample.lastBackupDays, "d", "since last", sample.lastBackupDays > 7 ? "var(--warn)" : "var(--c3)")}
@@ -690,15 +694,17 @@
       const top = top3Today(), topOpen = top.filter(isOpen);
       const over = open.filter(isOverdue).sort(sortTodos);
       const due = open.filter((i) => i.due === t);
+      const missed = open.filter((i) => !isOverdue(i) && i.planDay && i.planDay < t);
       const wait = open.filter((i) => i.waitingOn && (!i.due || i.due <= addDaysS(t, 2)));
       L.push(`Good ${h < 12 ? "morning" : "afternoon"}. It's ${day}. Here's your briefing.`);
       if (!top.length) L.push("You haven't picked a top three yet.");
       else if (!topOpen.length) L.push("Your top three are all done. Nice work.");
       else L.push(`Your focus${topOpen.length === 1 ? " is" : "es are"}: ${sayList(topOpen.map((i) => clip(i.title)))}.`);
       if (over.length) L.push(`${plural(over.length, "item is", "items are")} overdue: ${sayList(over.slice(0, 3).map((i) => clip(i.title)))}${over.length > 3 ? ", and more" : ""}.`);
+      if (missed.length) L.push(`${plural(missed.length, "item")} from an earlier day ${missed.length === 1 ? "is" : "are"} still not done: ${sayList(missed.slice(0, 3).map((i) => clip(i.title)))}.`);
       if (due.length) L.push(`Due today: ${sayList(due.slice(0, 3).map((i) => clip(i.title)))}${due.length > 3 ? ", and more" : ""}.`);
       if (wait.length) L.push(`You're waiting on ${sayList(wait.slice(0, 3).map((i) => i.waitingOn + " for " + clip(i.title)))}.`);
-      if (!over.length && !due.length) L.push("Nothing overdue and nothing due today.");
+      if (!over.length && !missed.length && !due.length) L.push("Nothing overdue and nothing due today.");
     }
     L.push("Meetings and training will join this briefing in a later update.");
     return L;

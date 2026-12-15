@@ -81,9 +81,10 @@
     return `<svg class="spark" style="--sc:${color || "var(--accent)"}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="${line}L${w} ${h}L0 ${h}Z"/><path d="${line}"/></svg>`;
   }
 
-  function weekChart(vals) {
+  function weekChart(vals, mon) {
     const days = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
-    const todayIdx = (now().getDay() + 6) % 7;
+    let todayIdx = (now().getDay() + 6) % 7;
+    if (mon) { const cur = mondayOfS(todayS()); if (mon !== cur) todayIdx = mon < cur ? 99 : -1; }
     const W = 320, H = 150, base = 120, maxV = Math.max(10, ...vals), bw = 26, step = W / 7;
     const grid = [0.5, 1].map((f) => `<line class="chart-grid" x1="0" x2="${W}" y1="${base - f * 96}" y2="${base - f * 96}"/>`).join("");
     const bars = vals.map((v, i) => {
@@ -286,14 +287,16 @@
       : type === "missed" ? "Planned for " + fmtShort(i.planDay) + ", not done"
       : type === "today" ? "Due today" + (i.priority === "high" ? " · High" : "")
       : i.due ? "Follow up " + (i.due === t ? "today" : fmtShort(i.due)) : "No follow-up date";
-    const bi = backupInfo(), bkRow = bi.due ? `<li class="wait"><span class="dot" aria-hidden="true"></span><button class="a-txt" data-act="sync">${bi.days === null ? "No backup saved yet" : "Backup is " + bi.days + " days old"}<span class="a-meta">Tap to save a backup file</span></button></li>` : "";
-    const nAl = al.length + (bkRow ? 1 : 0);
+    const bi = backupInfo(); let bkRow = bi.due ? `<li class="wait"><span class="dot" aria-hidden="true"></span><button class="a-txt" data-act="sync">${bi.days === null ? "No backup saved yet" : "Backup is " + bi.days + " days old"}<span class="a-meta">Tap to save a backup file</span></button></li>` : "";
+    const wkRows = weekNudges(t).map((n) => `<li class="wait"><span class="dot" aria-hidden="true"></span><button class="a-txt" data-act="wk-nudge" data-k="${n.k}">${esc(n.title)}<span class="a-meta">${esc(n.meta)}</span></button></li>`).join("");
+    if (wkRows) bkRow = wkRows + bkRow;
+    const nAl = al.length + (bkRow ? (bkRow.match(/<li/g) || []).length : 0);
     const alerts = panel("Alerts", nAl ? `${nAl} ACTIVE` : "ALL CLEAR", nAl ? `<ul class="alerts">${bkRow}${al.slice(0, bkRow ? 5 : 6).map(({ i, type }) =>
       `<li class="${type === "over" ? "over" : "wait"}"><span class="dot" aria-hidden="true"></span><button class="a-txt" data-act="edit" data-id="${esc(i.id)}">${esc(i.waitingOn ? "Waiting on " + i.waitingOn + ": " + i.title : i.title)}<span class="a-meta">${alMeta(i, type)}${i.area === "personal" ? " · Personal" : ""}</span></button></li>`).join("")}</ul>${al.length > (bkRow ? 5 : 6) ? `<a class="p-link" href="#todos">+${al.length - (bkRow ? 5 : 6)} more</a>` : ""}` : `<div class="empty">Nothing overdue, nothing due today, nobody to chase.</div>`);
 
     const system = panel("System", "", systemBody(bi));
 
-    return `<div class="grid home-grid">${hero}${kpis}${meeting}${workout}${goals}${goalsBarsPanel(t)}${balance}${renderMarkets()}${chart}${health}${alerts}${system}</div>`;
+    return `<div class="grid home-grid">${hero}${kpis}${meeting}${workout}${goals}${goalsBarsPanel(t)}${topPanel(mondayOfS(t))}${balance}${renderMarkets()}${chart}${health}${alerts}${system}</div>`;
   }
 
 
@@ -364,6 +367,7 @@
       <button class="check" data-act="toggle" data-id="${esc(i.id)}" aria-label="${done ? "Mark not done" : "Mark done"}: ${esc(i.title)}">${CHECK}</button>
       <button class="t-main" data-act="edit" data-id="${esc(i.id)}"><span class="t-title">${esc(i.title)}</span>${meta ? `<span class="t-meta">${meta}</span>` : ""}</button>
       ${done || opts.noStar ? "" : `<button class="star" data-act="star" data-id="${esc(i.id)}" aria-pressed="${star}" aria-label="${star ? "Remove from" : "Add to"} today's top 3">${STAR}</button>`}
+      ${opts.after || ""}
     </li>`;
   }
   const group = (label, list, cls) => list.length ? `<div class="tgroup ${cls || ""}"><h3 class="tg-label">${label} <span class="n">${list.length}</span></h3><ul class="todo-list">${list.map((i) => todoRow(i)).join("")}</ul></div>` : "";
@@ -1442,6 +1446,129 @@
   }
 
   /* =========================================================
+     WEEK: plan the week + weekly review (from the Field Book)
+     ========================================================= */
+  let wkView = store.get("cc-week-view") === "review" ? "review" : "plan", planOff = 0, revOff = 0;
+  const weekMon = (off) => addDaysS(mondayOfS(todayS()), off * 7);
+  const weekDays = (mon) => [0, 1, 2, 3, 4, 5, 6].map((n) => addDaysS(mon, n));
+  function weekRange(mon) {
+    const a = parseYmd(mon), b = parseYmd(addDaysS(mon, 6)), m1 = a.toLocaleDateString("en-US", { month: "short" }), m2 = b.toLocaleDateString("en-US", { month: "short" });
+    return `${m1} ${a.getDate()} – ${m1 === m2 ? "" : m2 + " "}${b.getDate()}, ${b.getFullYear()}`;
+  }
+  const reviewOf = (mon) => db.all().find((i) => i.kind === "review" && i.week === mon) || null;
+  // The top 3 for a week is written in the review of the week before it
+  const weekTop = (mon) => ((reviewOf(addDaysS(mon, -7)) || {}).next || "").split(/\r?\n/).map((l) => l.replace(/^\s*(\d+[.)]|[-*•])\s*/, "").trim()).filter(Boolean).slice(0, 5);
+  const myOpen = () => todos().filter(inScope).filter((i) => isOpen(i) && !i.waitingOn);
+  const plannedIn = (mon) => myOpen().filter((i) => i.planDay && i.planDay >= mon && i.planDay <= addDaysS(mon, 6));
+  function planChips(i, days) {
+    const t = todayS();
+    return `<div class="w-chips" role="group" aria-label="Do on">${days.map((d) => `<button type="button" class="dchip" data-act="wplan" data-id="${esc(i.id)}" data-d="${d}" aria-pressed="${i.planDay === d}">${d === t ? "Today" : dayName(d)}</button>`).join("")}${i.planDay ? `<button type="button" class="dchip" data-act="wplan" data-id="${esc(i.id)}" data-d="">Clear</button>` : ""}</div>`;
+  }
+  const planRow = (i, days) => todoRow(i, { noStar: true, after: isOpen(i) ? planChips(i, days) : "" });
+  function weekHead(sub, tools) {
+    const tab = (k, l) => `<button type="button" class="fchip" data-act="wk-view" data-v="${k}" aria-pressed="${wkView === k}">${l}</button>`;
+    return `<section class="panel span-all tr-head"><div class="p-head"><div><div class="tr-wk">Week · ${wkView === "plan" ? "Plan" : "Review"}</div><h2 class="tr-title">${sub}</h2></div><div class="tr-tools">${tools}</div></div>
+      <div class="filters" role="group" aria-label="Week view">${tab("plan", "Plan the week")}${tab("review", "Weekly review")}</div></section>`;
+  }
+  const topPanel = (mon, label) => { const top = weekTop(mon); return top.length ? panel(label || "Top 3 this week", "FROM LAST REVIEW", `<ol class="w-top">${top.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>`) : ""; };
+
+  function renderWeek() { return wkView === "review" ? renderReview() : renderPlanWeek(); }
+
+  function renderPlanWeek() {
+    const t = todayS(), mon = weekMon(planOff), days = weekDays(mon), end = days[6];
+    const pick = days.filter((d) => d >= t), chipsFor = pick.length ? pick : [t];
+    const mine = myOpen(), inWk = (i) => i.planDay && i.planDay >= mon && i.planDay <= end;
+    const pool = mine.filter((i) => !inWk(i) && !(i.planDay && i.planDay > end)).sort(sortTodos);
+    const dueBy = pool.filter((i) => i.due && i.due <= end), hi = pool.filter((i) => !(i.due && i.due <= end) && i.priority === "high"), rest = pool.filter((i) => !(i.due && i.due <= end) && i.priority !== "high");
+    const sec = (label, arr, cls) => arr.length ? `<div class="tgroup ${cls || ""}"><h3 class="tg-label">${label} <span class="n">${arr.length}</span></h3><ul class="todo-list">${arr.map((i) => planRow(i, chipsFor)).join("")}</ul></div>` : "";
+    const nPlanned = mine.filter(inWk).length;
+    const seg = `<div class="seg" role="group" aria-label="Which week"><button type="button" data-act="wk-off" data-o="0" aria-pressed="${planOff === 0}">This week</button><button type="button" data-act="wk-off" data-o="1" aria-pressed="${planOff === 1}">Next week</button></div>`;
+    const dayBlocks = days.map((d) => {
+      const arr = todos().filter(inScope).filter((i) => i.planDay === d && !i.waitingOn && (isOpen(i) || (i.doneAt && ymd(new Date(i.doneAt)) === d))).sort(sortTodos);
+      const mt = meetings().filter((m) => m.date === d), heavy = arr.filter(isOpen).length + mt.length >= 7;
+      const info = [arr.length ? arr.length + " to-do" + (arr.length === 1 ? "" : "s") : "", mt.length ? mt.length + " meeting" + (mt.length === 1 ? "" : "s") : ""].filter(Boolean).join(" · ");
+      return `<div class="w-day${d === t ? " today" : ""}${d < t ? " past" : ""}"><h4>${parseYmd(d).toLocaleDateString("en-US", { weekday: "long" })} <span class="d">${fmtShort(d)}${info ? " · " + info : ""}</span>${heavy ? '<span class="pill hi">Heavy day</span>' : ""}</h4>
+        ${arr.length ? `<ul class="todo-list">${arr.map((i) => planRow(i, chipsFor)).join("")}</ul>` : `<div class="muted small">${d < t ? "Past" : "Nothing planned"}</div>`}</div>`;
+    }).join("");
+    return `<div class="grid">${weekHead(weekRange(mon), seg)}
+      <div class="tr-layout span-all"><div class="stack">
+        <p class="tr-p">Pick a day for each thing you'll actually do. Keep days light, since meetings take time too. Anything you don't pick stays on your to-do list.</p>
+        ${topPanel(mon)}
+        ${panel("To plan", pool.length + " OPEN", pool.length ? sec("Due by end of week", dueBy, "over") + sec("High priority", hi) + sec("Everything else", rest) : `<div class="empty">Everything open is planned. <button class="linkbtn" data-act="new">Add a to-do</button></div>`)}
+      </div><div class="stack">
+        ${panel("The week", nPlanned + " PLANNED", dayBlocks)}
+        <a class="btn primary block" href="#home">Done planning</a>
+      </div></div></div>`;
+  }
+
+  function renderReview() {
+    const t = todayS(), mon = weekMon(revOff), end = addDaysS(mon, 6), inWk = (d) => d && d >= mon && d <= end, isNow = revOff === 0;
+    const all = todos().filter(inScope), dayOf = (iso) => iso ? ymd(new Date(iso)) : null;
+    const done = all.filter((i) => !isOpen(i) && inWk(dayOf(i.doneAt))).sort((a, b) => (a.doneAt < b.doneAt ? 1 : -1));
+    const mine = all.filter((i) => isOpen(i) && !i.waitingOn);
+    const dueWk = mine.filter((i) => inWk(i.due)).sort(sortTodos), overdue = mine.filter((i) => i.due && i.due < t && !inWk(i.due)).sort(sortTodos);
+    const waiting = all.filter((i) => isOpen(i) && i.waitingOn).sort(sortTodos), chase = waiting.filter((i) => i.due && i.due <= end).length;
+    const planned = all.filter((i) => inWk(i.planDay) && !i.waitingOn), plannedDone = planned.filter((i) => !isOpen(i)).length;
+    const perDay = weekDays(mon).map((d) => done.filter((i) => dayOf(i.doneAt) === d).length);
+    const ms = meetings().filter((m) => inWk(m.date)), r = reviewOf(mon) || {}, ws = weekStats(mon);
+    const nav = `<button class="btn" data-act="wk-rev" data-d="-1" aria-label="Previous week">‹</button>${isNow ? "" : '<button class="btn" data-act="wk-rev" data-d="0">This week</button>'}<button class="btn" data-act="wk-rev" data-d="1" aria-label="Next week"${revOff >= 1 ? " disabled" : ""}>›</button>`;
+    const list = (arr, empty) => arr.length ? `<ul class="todo-list">${arr.map((i) => todoRow(i, { noStar: true })).join("")}</ul>` : `<div class="empty">${empty}</div>`;
+    const ta = (k, label, hint, rows) => `<label class="flabel col" for="wr-${k}">${label}${hint ? `<span class="w-hint">${hint}</span>` : ""}<textarea id="wr-${k}" class="field" data-wr="${k}" data-mon="${mon}" rows="${rows || 3}">${esc(r[k] || "")}</textarea></label>`;
+    const g = GC(), gAvg = g ? gWeekAvg(g, addDaysS(mon, -1)) : null;
+    return `<div class="grid">${weekHead(weekRange(mon), nav)}
+      <section class="kpis span-all w-kpis">
+        ${kp4("Done", done.length, "", "this week", "var(--good)")}
+        ${kp4("Planned", plannedDone, "/" + planned.length, "planned items done", "var(--c1)")}
+        ${kp4("Still due", dueWk.length, "", "this week", "var(--c3)")}
+        ${kp4("Overdue", overdue.length + dueWk.filter((i) => i.due < t).length, "", "right now", overdue.length ? "var(--danger)" : "var(--c3)")}
+        ${kp4("Waiting", waiting.length, "", chase ? chase + " to chase" : "on others", "var(--c4)")}
+        ${kp4("Training", ws.done, "/5", "workouts", ws.done >= 4 ? "var(--good)" : "var(--c2)")}
+      </section>
+      <div class="tr-layout span-all"><div class="stack">
+        ${panel("Weekly review", r.reviewedAt ? `<span class="w-done">REVIEWED ${fmtShort(dayOf(r.reviewedAt)).toUpperCase()}</span>` : "15 MINUTES", `<div class="w-form">
+          ${ta("wins", "Wins", "What got done or moved forward")}
+          ${ta("slipped", "Slipped or stuck", "What didn't happen, and why")}
+          ${ta("next", "Top 3 for next week", "One per line. They show up on Home and when you plan next week.", 3)}
+          <div class="sheet-actions"><button type="button" class="btn${r.reviewedAt ? "" : " primary"}" data-act="wk-reviewed" data-mon="${mon}">${r.reviewedAt ? "Clear reviewed mark" : "Mark week reviewed"}</button><span class="grow"></span>${isNow || revOff === -1 ? `<button type="button" class="btn" data-act="wk-goplan">Plan next week</button>` : ""}</div></div>`)}
+        ${overdue.length ? panel("Overdue from earlier", overdue.length + "", list(overdue, ""), "w-alert") : ""}
+        ${panel("Due this week", dueWk.length + "", list(dueWk, "Nothing of yours is due this week."))}
+        ${panel("Waiting on others", waiting.length + (chase ? " · " + chase + " TO CHASE" : ""), list(waiting, "Nothing handed off."))}
+      </div><div class="stack">
+        ${panel("Completed", done.length + " DONE", weekChart(perDay, mon) + `<div style="margin-top:10px">${list(done.slice(0, 12), "Nothing checked off this week.")}</div>${done.length > 12 ? `<p class="muted small">+${done.length - 12} more</p>` : ""}`)}
+        ${topPanel(mon, "This week's top 3")}
+        ${panel("Meetings", ms.length + " THIS WEEK", ms.length ? `<ul class="w-meets">${ms.sort(sortMeet).map((m) => `<li><span class="t">${esc(dayName(m.date))}</span><button class="linkish" data-act="medit" data-id="${esc(m.id)}">${esc(m.title)}</button>${String(m.notes || "").trim() || mEnd(m) > now() ? "" : '<span class="pill wait">No notes</span>'}</li>`).join("")}</ul>` : `<div class="empty">No meetings this week.</div>`)}
+        ${g && gAvg != null ? panel(g.name || "Goals", "HABIT AVERAGE", `<p class="w-big">${gAvg.toFixed(1)}<small> / ${g.habits.length}</small></p><a class="btn block" href="#goals">Open the ${esc(g.name || "goals")} week review</a>`) : ""}
+      </div></div></div>`;
+  }
+  function wInput(el) {
+    const mon = el.dataset.mon, k = el.dataset.wr, r = reviewOf(mon);
+    quietly(() => { if (r) db.update(r.id, { [k]: el.value }); else db.add({ kind: "review", week: mon, wins: "", slipped: "", next: "", [k]: el.value }); });
+  }
+  function weekClick(act, b) {
+    if (act === "wk-view") { wkView = b.dataset.v; store.set("cc-week-view", wkView); render(); window.scrollTo(0, 0); }
+    else if (act === "wk-off") { planOff = Number(b.dataset.o) || 0; render(); }
+    else if (act === "wk-rev") { const d = Number(b.dataset.d); revOff = d === 0 ? 0 : Math.min(1, revOff + d); render(); }
+    else if (act === "wplan") { const i = db.get(b.dataset.id); if (i) db.update(i.id, { planDay: b.dataset.d || null }); }
+    else if (act === "wk-nudge") { const k = b.dataset.k; wkView = k === "plan" ? "plan" : "review"; store.set("cc-week-view", wkView); planOff = 0; revOff = k === "review-last" ? -1 : 0; location.hash = "#week"; render(); }
+    else if (act === "wk-reviewed") { const mon = b.dataset.mon, r = reviewOf(mon), at = r && r.reviewedAt ? null : new Date().toISOString();
+      if (r) db.update(r.id, { reviewedAt: at }); else db.add({ kind: "review", week: mon, wins: "", slipped: "", next: "", reviewedAt: at });
+      if (at) toast("Week reviewed. Nice work."); }
+    else if (act === "wk-goplan") { wkView = "plan"; store.set("cc-week-view", "plan"); planOff = revOff === -1 ? 0 : 1; render(); window.scrollTo(0, 0); }
+    else return false;
+    return true;
+  }
+  // Is this week planned / reviewed? (used by Home alerts and the briefing)
+  function weekNudges(t) {
+    const mon = mondayOfS(t), dow = (parseYmd(t).getDay() + 6) % 7, h = now().getHours(), out = [];
+    if (dow <= 4 && myOpen().length && !plannedIn(mon).length) out.push({ k: "plan", title: "This week isn't planned yet", meta: "About 10 minutes · tap to plan" });
+    const r = reviewOf(mon);
+    if ((dow === 6 || (dow === 4 && h >= 12) || dow === 5) && !(r && r.reviewedAt)) out.push({ k: "review", title: "Weekly review not done", meta: "15 minutes · wins, slips, top 3 for next week" });
+    const lastMon = addDaysS(mon, -7), lr = reviewOf(lastMon);
+    if (dow === 0 && !(lr && lr.reviewedAt) && todos().some((i) => !isOpen(i) && i.doneAt && ymd(new Date(i.doneAt)) >= lastMon)) out.push({ k: "review-last", title: "Last week wasn't reviewed", meta: "Tap to review it before planning" });
+    return out;
+  }
+
+  /* =========================================================
      SYNC & BACKUP (phase 3)
      ========================================================= */
   const sync = window.CCSync;
@@ -1603,7 +1730,7 @@
   sync.onStatus(paintSync);
 
   /* ---------- routing ---------- */
-  const VIEWS = ["home", "todos", "meetings", "training", "goals"];
+  const VIEWS = ["home", "todos", "week", "meetings", "training", "goals"];
   let view = "home";
   function render() {
     document.querySelectorAll(".tabs a").forEach((a) => {
@@ -1611,7 +1738,7 @@
     });
     const a = document.activeElement, fid = a && a.id && $("#view").contains(a) ? a.id : null;
     let s0 = null, s1 = null; if (fid) { try { s0 = a.selectionStart; s1 = a.selectionEnd; } catch (e) {} }
-    $("#view").innerHTML = view === "home" ? renderHome() : view === "todos" ? renderTodos() : view === "meetings" ? renderMeetings() : view === "training" ? renderTraining() : view === "goals" ? renderGoals() : renderSoon(view);
+    $("#view").innerHTML = view === "home" ? renderHome() : view === "todos" ? renderTodos() : view === "meetings" ? renderMeetings() : view === "training" ? renderTraining() : view === "goals" ? renderGoals() : view === "week" ? renderWeek() : renderSoon(view);
     if (fid) { const el = document.getElementById(fid); if (el) { el.focus({ preventScroll: true }); try { if (s0 != null) el.setSelectionRange(s0, s1); } catch (e) {} } }
     startCore();
     packGrid();
@@ -1652,6 +1779,7 @@
     if (!b) return;
     const act = b.dataset.act, id = b.dataset.id;
     if (act.startsWith("g-") && gClick(act, b)) return;
+    if ((act.startsWith("wk-") || act === "wplan") && weekClick(act, b)) return;
     if (act === "toggle") toggleDone(id);
     else if (act === "star") toggleStar(id);
     else if (act === "edit") openEditor(id);
@@ -1679,6 +1807,7 @@
   $("#view").addEventListener("input", (e) => {
     if (e.target.classList && e.target.classList.contains("tr-in")) trInput(e.target);
     else if (e.target.dataset && (e.target.dataset.g || e.target.dataset.gw || e.target.dataset.gm)) gInput(e.target);
+    else if (e.target.dataset && e.target.dataset.wr) wInput(e.target);
   });
   $("#view").addEventListener("submit", (e) => {
     if (e.target.id === "mqa-form") { e.preventDefault(); const inp = $("#mqa-text"); quickAddMeeting(inp.value); inp.value = ""; const n = $("#mqa-text"); if (n) n.focus(); return; }
@@ -1785,6 +1914,10 @@
         else L.push(`Training today is ${P.name}${dk === "zone2" ? ", which is optional" : ""}, week ${Math.min(12, Math.max(1, bwk))}${ph === "deload" ? ", a deload week, so go lighter" : ph === "test" ? ", test week" : ""}.`); }
       if (!over.length && !missed.length && !due.length) L.push(planned.length || topOpen.length ? "Nothing is overdue." : "Nothing overdue and nothing due today.");
     }
+    { const nd = weekNudges(t), top = weekTop(mondayOfS(t));
+      if (h < 17 && top.length && parseYmd(t).getDay() === 1) L.splice(L.length, 0, `Your top three for the week: ${sayList(top.map(clip))}.`);
+      if (nd.some((n) => n.k === "plan")) L.push("This week isn't planned yet. Take ten minutes to give your to-dos a day.");
+      if (nd.some((n) => n.k === "review")) L.push("Your weekly review isn't done yet. Fifteen minutes: wins, slips, and your top three for next week."); }
     if (h < 17) { const b = backupInfo(); if (b.due) L.push(b.days === null ? "You haven't saved a backup yet. Do one today." : `Your last backup was ${b.days} days ago. Save a new one today.`); }
     L.push("That's your briefing.");
     return L;

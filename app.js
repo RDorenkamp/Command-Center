@@ -35,12 +35,6 @@
 
   /* ---------- SAMPLE DATA (replaced by your real data later) ---------- */
   const sample = {
-    goals: [
-      { name: "Train 4x a week", area: "personal", pct: 72, pace: 80 },
-      { name: "Read 24 books", area: "personal", pct: 88, pace: 95 },
-      { name: "Launch fleet tracking at 3 sites", area: "work", pct: 66, pace: 60 },
-      { name: "Save for the house fund", area: "personal", pct: 54, pace: 50 },
-    ],
     health: [
       { k: "Sleep", v: "7.2", unit: "hr", d: "+0.4", dir: "up", series: [6.1, 6.8, 6.5, 7.4, 6.9, 7.0, 7.2] },
       { k: "Weight", v: "196", unit: "lb", d: "−1.6", dir: "up", series: [198, 197.8, 197.5, 197.6, 196.9, 196.4, 196] },
@@ -210,7 +204,7 @@
     const sugg = top.length >= 3 ? [] : allT.filter((i) => isOpen(i) && i.top3 !== t && (isToday(i) || i.priority === "high"))
       .sort((a, b) => (isOverdue(b) - isOverdue(a)) || ((b.priority === "high") - (a.priority === "high")) || sortTodos(a, b)).slice(0, 3 - top.length);
 
-    const avgGoal = Math.round(sample.goals.reduce((a, g) => a + g.pct, 0) / sample.goals.length);
+    const gc = GC();
     // "Overdue" on the top line = anything past its date: a missed due date OR a missed "Do on" day (same as Alerts)
     const pastDue = allT.filter(isOverdue).length;
     const missedPlan = allT.filter((i) => isOpen(i) && !isOverdue(i) && i.planDay && i.planDay < t).length;
@@ -239,11 +233,11 @@
       ${(() => { const pd = portfolioDay(); return kpi("Portfolio", (pd.dp >= 0 ? "+" : "−") + Math.abs(pd.dp).toFixed(2), "%", money(pd.v, 0) + " · today", pd.dp >= 0 ? "var(--good)" : "var(--danger)"); })()}
       ${kpi("Overdue", overdue, "", overdueSub, overdue ? "var(--danger)" : "var(--c3)")}
       ${(() => { const ws = weekStats(t); return kpi("Training", ws.done, "/5", "this week", ws.done >= 4 ? "var(--good)" : "var(--c3)"); })()}
-      ${kpi("Year 31", avgGoal, "%", "overall", "var(--c5)")}
+      ${gc ? kpi(esc(gc.name || "Goals"), gScore(gc, t), "/" + gc.habits.length, "today · streak " + gStreak(gc, t) + "d", gScore(gc, t) >= gGood(gc) ? "var(--good)" : "var(--c5)") : kpi("Year 31", "–", "", "not set up", "var(--c5)")}
       ${kpi("Backup", sample.lastBackupDays, "d", "since last", sample.lastBackupDays > 7 ? "var(--warn)" : "var(--c3)")}
     </section>`;
 
-    const balance = panel("Life balance", "SAMPLE", radar(sample.balance));
+    const balance = habitRadar(t) || panel("Life balance", "SAMPLE", radar(sample.balance));
 
     const upcoming = todayMeets.filter((m) => mEnd(m) > d);
     const next = upcoming[0];
@@ -270,12 +264,7 @@
          ${done ? `<a class="btn block" href="#training">See workout</a>` : `<button class="btn primary block" data-act="tr-mode">${logged ? "Keep going" : "Start workout"}</button>`}`);
     })();
 
-    const goals = panel("Year 31 goals", "SAMPLE · LINE = ON PACE", sample.goals.map((g) => {
-      const behind = g.pct < g.pace;
-      return `<div class="goal"><div class="goal-row"><span class="goal-name">${esc(g.name)}<span class="goal-area">${g.area}</span></span><span class="goal-pct">${g.pct}%</span></div>
-        <div class="bar ${g.area === "personal" ? "personal" : ""}"><i style="width:${g.pct}%"></i><span class="pace" style="left:${g.pace}%"></span></div>
-        <div class="goal-note ${behind ? "behind" : ""}">${behind ? "Behind pace by " + (g.pace - g.pct) + " pts" : "On or ahead of pace"}</div></div>`;
-    }).join(""));
+    const goals = goalsHomePanel(t);
 
     const daysSoFarIdx = (now().getDay() + 6) % 7, monday = addDaysS(t, -daysSoFarIdx);
     const weekDone = [0, 1, 2, 3, 4, 5, 6].map((n) => { const day = addDaysS(monday, n); return allT.filter((i) => !isOpen(i) && i.doneAt && ymd(new Date(i.doneAt)) === day).length; });
@@ -283,7 +272,7 @@
     const chart = panel("Output", "TO-DOS FINISHED · THIS WEEK", weekChart(weekDone) +
       `<div class="chart-sum"><span>Total <b>${total}</b></span><span>Daily avg <b>${(total / (daysSoFarIdx + 1)).toFixed(1)}</b></span><span>Best <b>${Math.max(...weekDone)}</b></span></div>`);
 
-    const health = panel("Health", "SAMPLE · 7 DAYS", `<div class="readouts">${sample.health.map((m, i) => `<div class="readout">
+    const health = countersPanel(t) || panel("Health", "SAMPLE · 7 DAYS", `<div class="readouts">${sample.health.map((m, i) => `<div class="readout">
       <div class="ro-k">${esc(m.k)}</div><div class="ro-v">${esc(m.v)}<small>${esc(m.unit)}</small></div>
       <div class="ro-d ${m.dir}">${esc(m.d)} <span style="color:var(--muted)">7d</span></div>${sparkline(m.series, ["var(--c2)", "var(--c3)", "var(--c4)"][i])}</div>`).join("")}</div>`);
 
@@ -1156,6 +1145,266 @@
   });
   document.addEventListener("keydown", (e) => { if (tm && e.key === "Escape") closeTM(); });
 
+  /* =========================================================
+     GOALS (step 2.5) — a general goals engine.
+     Your personal setup (habits, phases, scorecard…) is NOT in this code:
+     it's imported from a private file and saved on the device as data.
+     ========================================================= */
+  let gView = store.get("cc-goal-view") || "today";      // today | week | year | score | plan
+  if (!["today", "week", "year", "score", "plan"].includes(gView)) gView = "today";
+  let gSel = null;                                        // selected day (null = today)
+  let dbVer = 0; db.onChange(() => { dbVer++; });
+  let gMemo = { v: -1 };
+  function gm() {
+    if (gMemo.v !== dbVer) {
+      const days = new Map(), wd = new Set(), weeks = new Map(), metrics = new Map(), tasks = new Map();
+      db.all().forEach((i) => {
+        if (i.kind === "gday") days.set(i.date, i); else if (i.kind === "workout" && i.done) wd.add(i.date);
+        else if (i.kind === "gweek") weeks.set(i.sun, i); else if (i.kind === "gmetric") metrics.set(i.key, i); else if (i.kind === "gtask") tasks.set(i.tid, i);
+      });
+      gMemo = { v: dbVer, days, wd, weeks, metrics, tasks };
+    }
+    return gMemo;
+  }
+  const GC = () => db.meta("goalsConfig") || null;
+  const gDay = (d) => gm().days.get(d) || null;
+  const habitManual = (d, h) => { const r = gDay(d); return !!(r && r.h && r.h[h.k]); };
+  const habitAuto = (d, h) => h.auto === "training" && gm().wd.has(d);
+  const habitOn = (d, h) => habitManual(d, h) || habitAuto(d, h);
+  const gScore = (c, d) => c.habits.reduce((n, h) => n + (habitOn(d, h) ? 1 : 0), 0);
+  function gLogged(c, d) { const r = gDay(d); return gScore(c, d) > 0 || !!(r && (Object.values(r.c || {}).some((v) => v > 0) || String(r.note || "").trim())); }
+  const gClamp = (c, d) => (d < c.start ? c.start : d > c.end ? c.end : d);
+  const gPhase = (c, d) => (c.phases || []).find((p) => d >= p.from && d <= p.to) || (c.phases || [])[d < c.start ? 0 : (c.phases || []).length - 1] || null;
+  const sundayOf = (s) => addDaysS(s, -parseYmd(s).getDay());
+  const daysBetween = (a, b) => Math.round((parseYmd(b) - parseYmd(a)) / 864e5);
+  const gTotal = (c) => daysBetween(c.start, c.end) + 1;
+  const gGood = (c) => c.goodAt || Math.max(1, c.habits.length - 1);
+  const gSelD = (c) => gClamp(c, gSel || todayS());
+  const longDate = (s) => parseYmd(s).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  function gStreak(c, t) {
+    let d = t > c.end ? c.end : t; if (d < c.start) return 0;
+    if (gScore(c, d) < gGood(c)) d = addDaysS(d, -1);
+    let n = 0; while (d >= c.start && gScore(c, d) >= gGood(c)) { n++; d = addDaysS(d, -1); }
+    return n;
+  }
+  function gWeekAvg(c, sun) {
+    const t = todayS(); let s = 0, n = 0;
+    for (let i = 0; i < 7; i++) { const d = addDaysS(sun, i); if (d < c.start || d > c.end || d > t) continue; s += gScore(c, d); n++; }
+    return n ? s / n : null;
+  }
+  function gYearStats(c) {
+    const t = todayS(); let logged = 0, sum = 0, good = 0, best = 0, run = 0;
+    for (let x = c.start; x <= c.end && x <= t; x = addDaysS(x, 1)) {
+      const sc = gScore(c, x); if (gLogged(c, x)) { logged++; sum += sc; }
+      if (sc >= gGood(c)) { good++; run++; best = Math.max(best, run); } else run = 0;
+    }
+    return { logged, avg: logged ? sum / logged : null, good, best };
+  }
+  function ctrTarget(ct, d) {
+    const dow = parseYmd(d).getDay(), wkn = dow >= 1 && dow <= 4;
+    if (ct.weeknightMax != null) return wkn ? { label: ct.weeknightLabel || "Mon–Thu: " + ct.weeknightMax, max: ct.weeknightMax } : { label: ct.weekendLabel || "", max: null };
+    let max = ct.max != null ? ct.max : null;
+    (ct.limits || []).forEach((l) => { if (d >= l.from) max = l.max; });
+    if (max == null) return { label: ct.hint || "", max: null };
+    return { label: max === 0 ? ct.zeroLabel || "Target: 0" : `Target: ${max} or fewer`, max };
+  }
+  function editDay(d, fn) {
+    let r = gDay(d);
+    if (!r) r = db.add({ kind: "gday", date: d, h: {}, c: {}, note: "" });
+    const data = { h: Object.assign({}, r.h), c: Object.assign({}, r.c), note: r.note || "" };
+    fn(data); db.update(r.id, data);
+  }
+  function upsert(kind, keyField, key, patch) {
+    const ex = db.all().find((i) => i.kind === kind && i[keyField] === key);
+    if (ex) db.update(ex.id, patch); else db.add(Object.assign({ kind, [keyField]: key }, patch));
+  }
+  const taskDone = (id) => !!((gm().tasks.get(id) || {}).done);
+  const gCheck = (id, t, s) => `<li><button type="button" class="g-item" data-act="g-task" data-id="${esc(id)}" aria-pressed="${taskDone(id)}"><span class="box">${CHECK}</span><span class="tx">${esc(t)}${s ? `<small>${esc(s)}</small>` : ""}</span></button></li>`;
+
+  function validConfig(c) {
+    return c && typeof c === "object" && Array.isArray(c.habits) && c.habits.length && c.habits.every((h) => h && h.k && h.t) && !!validDate(c.start) && !!validDate(c.end) && c.start < c.end;
+  }
+  function importConfig(text) {
+    let c; try { c = JSON.parse(text); } catch (e) { toast("That isn't a setup file. Check you copied all of it."); return; }
+    if (!validConfig(c)) { toast("That file is missing habits or dates."); return; }
+    c.counters = c.counters || []; c.phases = c.phases || []; c.metrics = c.metrics || []; c.cols = c.cols || [["start", "Start"], ["end", "End"]];
+    db.meta("goalsConfig", c); gSel = null; toast(`${c.name || "Goals"} is set up on this device`);
+  }
+  const STARTER = () => { const t = todayS(); return { type: "command-center-goals", version: 1, name: "My year", start: t, end: addDaysS(addDaysS(t, 365), -1), goodAt: 3,
+    habits: [{ k: "move", t: "Moved for 30 minutes", s: "A workout or a walk.", short: "MOVE", auto: "training" }, { k: "water", t: "Drank enough water", s: "", short: "WATER" }, { k: "read", t: "Read 10 pages", s: "", short: "READ" }, { k: "bed", t: "In bed on time", s: "", short: "BED" }],
+    counters: [], phases: [], metrics: [["Health", [["weight", "Weight (lb)", "Down from start"]]]], cols: [["start", "Start"], ["end", "End"]] }; };
+
+  function gSetup() {
+    return `<section class="panel span-all g-setup"><div class="p-head"><h2 class="p-title">Set up your goals</h2><span class="p-tag">PRIVATE · THIS DEVICE</span></div>
+      <p class="tr-p">Your goals setup (habits, phases, scorecard) is personal, so it isn't part of the app's public code. Import the setup file once on each device and it's saved here, like your to-dos.</p>
+      <div class="g-imp">
+        <label class="btn primary" for="g-file">Choose setup file</label><input type="file" id="g-file" accept=".json,application/json,text/plain" hidden>
+        <span class="muted">or paste it:</span>
+      </div>
+      <label class="sr" for="g-paste">Paste setup</label><textarea id="g-paste" class="field" rows="4" placeholder='Paste the whole setup file here, starting with {'></textarea>
+      <div class="sheet-actions"><button type="button" class="btn" data-act="g-starter">Use a simple starter instead</button><span class="grow"></span><button type="button" class="btn primary" data-act="g-import">Import pasted setup</button></div>
+    </section>`;
+  }
+  function gHead(c, sub) {
+    const t = todayS(), n = daysBetween(c.start, t) + 1, total = gTotal(c);
+    const dayLine = t < c.start ? `Starts ${fmtShort(c.start)}` : t > c.end ? "Year complete" : `Day ${n} of ${total}`;
+    const tab = (k, l) => `<button type="button" class="fchip" data-act="g-view" data-v="${k}" aria-pressed="${gView === k}">${l}</button>`;
+    return `<section class="panel span-all g-head"><div class="p-head"><div><div class="tr-wk">${esc(c.name || "Goals")} · ${esc(dayLine)}</div><h2 class="tr-title">${sub}</h2></div>
+      <div class="g-prog" aria-label="${esc(dayLine)}"><i style="width:${Math.max(0, Math.min(100, (n / total) * 100)).toFixed(1)}%"></i></div></div>
+      <div class="filters" role="group" aria-label="Goals view">${tab("today", "Today")}${tab("week", "Week")}${tab("year", "Year")}${(c.metrics || []).length ? tab("score", "Scorecard") : ""}${tab("plan", "Plan")}</div></section>`;
+  }
+  const kp4 = (k, v, unit, sub, color) => `<div class="kpi" style="--kc:${color}"><div class="kpi-k">${k}</div><div class="kpi-v">${v}${unit ? `<small>${unit}</small>` : ""}</div><div class="kpi-d">${sub}</div></div>`;
+  function habitButtons(c, d, locked) {
+    return `<div class="g-habits">${c.habits.map((h) => { const man = habitManual(d, h), auto = habitAuto(d, h), on = man || auto;
+      return `<button type="button" class="g-habit" data-act="g-habit" data-d="${d}" data-k="${esc(h.k)}" aria-pressed="${on}"${locked ? " disabled" : ""}><span class="box">${CHECK}</span><span><span class="t">${esc(h.t)}</span><span class="s">${auto && !man ? "Logged from Training" : esc(h.s || "")}</span></span></button>`; }).join("")}</div>`;
+  }
+  function gToday(c) {
+    const t = todayS(), s = gSelD(c), sc = gScore(c, s), ph = gPhase(c, s), future = s > t, r = gDay(s) || {}, good = gGood(c), H = c.habits.length;
+    let banners = "";
+    if (t < c.start) banners += `<div class="g-banner"><b>Your year starts ${longDate(c.start)}.</b>Take your baseline numbers in Scorecard and work through the kickoff list in Plan.</div>`;
+    else if (future) banners += `<div class="g-banner"><b>This day hasn't happened yet.</b>You can check it off once it arrives.</div>`;
+    const y = addDaysS(s, -1);
+    if (!future && s > c.start && gScore(c, y) < good && gScore(c, addDaysS(y, -1)) >= good) banners += `<div class="g-banner warn"><b>Yesterday was a miss.</b>That's allowed once. Never miss twice: get today back to ${good} or better.</div>`;
+    else if (!future && s > addDaysS(c.start, 1) && gScore(c, y) < good && gScore(c, addDaysS(y, -1)) < good) banners += `<div class="g-banner warn"><b>Two misses in a row.</b>Don't restart the plan. Just do the ${H === 5 ? "five" : H} today.</div>`;
+    const ys = gYearStats(c), wa = gWeekAvg(c, sundayOf(s));
+    const ctrs = (c.counters || []).map((ct) => { const v = (r.c || {})[ct.k] || 0, tg = ctrTarget(ct, s), over = tg.max != null && v > tg.max;
+      return `<div class="g-ctr"><span class="nm">${esc(ct.n)}</span><span class="tg${over ? " over" : ""}">${esc(tg.label)}</span>
+        <div class="g-step"><button type="button" data-act="g-dec" data-k="${esc(ct.k)}" aria-label="One less ${esc(ct.n)}"${future ? " disabled" : ""}>−</button><output>${v}</output><button type="button" data-act="g-inc" data-k="${esc(ct.k)}" aria-label="One more ${esc(ct.n)}"${future ? " disabled" : ""}>+</button></div></div>`; }).join("");
+    const nav = `<div class="g-daynav"><button class="btn" data-act="g-day" data-n="-1" aria-label="Previous day"${s <= c.start ? " disabled" : ""}>‹</button><button class="btn" data-act="g-day" data-n="0">Today</button><button class="btn" data-act="g-day" data-n="1" aria-label="Next day"${s >= c.end ? " disabled" : ""}>›</button></div>`;
+    return gHead(c, esc(s === t ? "Today · " + longDate(s) : longDate(s))) +
+      `<div class="span-all">${banners}</div>` +
+      `<section class="kpis span-all g-kpis">${kp4("Score", sc, "/" + H, s === t ? "today" : "this day", sc >= good ? "var(--good)" : "var(--c1)")}${kp4("Streak", gStreak(c, t), "d", "at " + good + "+", "var(--c4)")}${kp4("Good days", ys.good, "", "at " + good + "+ this year", "var(--c3)")}${kp4("This week", wa == null ? "–" : wa.toFixed(1), "", "average", "var(--c2)")}</section>` +
+      `<div class="tr-layout span-all"><div class="stack">${panel(ph ? "Phase " + (c.phases.indexOf(ph) + 1) + " · " + ph.n : "Habits", "TAP EACH ONE YOU DID", nav + habitButtons(c, s, future))}</div>
+       <div class="stack">${ctrs ? panel("Drinks and meals", "", `<div class="g-ctrs">${ctrs}</div>`) : ""}
+         ${panel("Note for the day", "", `<label class="sr" for="g-note">Note for the day</label><textarea id="g-note" class="field" rows="3" data-g="note" placeholder="A win, a struggle, what got in the way…"${future ? " disabled" : ""}>${esc(r.note || "")}</textarea>`)}
+         ${ph ? panel("This phase", esc((ph.when || "").toUpperCase()), `<ul class="g-items">${ph.items.map((it, j) => gCheck(ph.id + "-" + j, it)).join("")}</ul><p class="muted small">${esc(ph.gate || "")}</p>`) : ""}</div></div>`;
+  }
+  function gWeek(c) {
+    const s = gSelD(c), sun = sundayOf(s), t = todayS(), w = gm().weeks.get(sun) || {}, H = c.habits.length, good = gGood(c);
+    const vals = [], per = c.habits.map(() => 0), sums = (c.counters || []).map(() => 0);
+    for (let i = 0; i < 7; i++) {
+      const d = addDaysS(sun, i), live = d >= c.start && d <= c.end && d <= t;
+      vals.push(live && gLogged(c, d) ? gScore(c, d) : null);
+      if (live) { c.habits.forEach((h, k) => { if (habitOn(d, h)) per[k]++; }); (c.counters || []).forEach((ct, k) => { sums[k] += ((gDay(d) || {}).c || {})[ct.k] || 0; }); }
+    }
+    const W = 320, Hh = 150, base = 118, bw = 28, step = W / 7;
+    const bars = vals.map((v, i) => { const d = addDaysS(sun, i), h = v == null ? 0 : Math.max(6, (v / H) * 92), x = i * step + (step - bw) / 2;
+      return `<g class="g-bar" data-act="g-open" data-d="${d}" role="button" tabindex="0" aria-label="${longDate(d)}${v == null ? "" : ", score " + v}"><rect x="${x.toFixed(1)}" y="${base - Math.max(h, 2)}" width="${bw}" height="${Math.max(h, 2)}" rx="3" class="chart-bar${v != null && v >= good ? " good" : v != null ? " lo" : " none"}"/>
+        ${v != null ? `<text class="chart-val" x="${(x + bw / 2).toFixed(1)}" y="${base - h - 6}" text-anchor="middle">${v}</text>` : ""}
+        <text class="chart-lbl${d === t ? " today" : ""}" x="${(x + bw / 2).toFixed(1)}" y="${base + 18}" text-anchor="middle">${dayName(d).toUpperCase()}</text>
+        <text class="chart-lbl" x="${(x + bw / 2).toFixed(1)}" y="${base + 31}" text-anchor="middle">${parseYmd(d).getDate()}</text></g>`; }).join("");
+    const wa = gWeekAvg(c, sun);
+    const nav = `<div class="g-daynav"><button class="btn" data-act="g-day" data-n="-7" aria-label="Previous week">‹</button><button class="btn" data-act="g-day" data-n="0">This week</button><button class="btn" data-act="g-day" data-n="7" aria-label="Next week">›</button></div>`;
+    return gHead(c, "Week of " + fmtShort(sun)) +
+      `<section class="kpis span-all g-kpis">${kp4("Average", wa == null ? "–" : wa.toFixed(1), "/" + H, "habit score", wa != null && wa >= good ? "var(--good)" : "var(--c1)")}${c.habits.slice(0, 3).map((h, k) => kp4(h.short || h.t, per[k], "/7", "days", "var(--c" + (k + 2) + ")")).join("")}</section>` +
+      `<div class="tr-layout span-all"><div class="stack">${panel("Daily scores", "TAP A DAY TO OPEN IT", nav + `<svg class="chart-svg g-week" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Habit score each day this week">${bars}</svg>`)}
+        ${panel("Habits this week", "", `<ul class="g-tally">${c.habits.map((h, k) => `<li><span>${esc(h.t)}</span><span class="g-dots">${[0, 1, 2, 3, 4, 5, 6].map((i) => { const d = addDaysS(sun, i); return `<i class="${d > t || d < c.start ? "fut" : habitOn(d, h) ? "on" : ""}"></i>`; }).join("")}</span><b>${per[k]}/7</b></li>`).join("")}</ul>`)}
+        ${(c.counters || []).length ? panel("Counters this week", "", `<ul class="g-tally">${c.counters.map((ct, k) => `<li><span>${esc(ct.n)}</span><b>${sums[k]}</b></li>`).join("")}</ul>`) : ""}</div>
+       <div class="stack">${panel("One win, one miss, one fix", "SUNDAY · 15 MIN", `<div class="g-review">
+         <label class="flabel col" for="gw-win">Win · what went right this week?<textarea class="field" id="gw-win" data-gw="win" rows="3">${esc(w.win || "")}</textarea></label>
+         <label class="flabel col" for="gw-miss">Miss · where did the old pattern show up?<textarea class="field" id="gw-miss" data-gw="miss" rows="3">${esc(w.miss || "")}</textarea></label>
+         <label class="flabel col" for="gw-fix">Fix for next week · one specific change, not a new goal<textarea class="field" id="gw-fix" data-gw="fix" rows="3">${esc(w.fix || "")}</textarea></label></div>`)}</div></div>`;
+  }
+  function gYear(c) {
+    const t = todayS(), first = sundayOf(c.start), weeksN = Math.ceil((daysBetween(first, c.end) + 1) / 7), ys = gYearStats(c), H = c.habits.length;
+    const nextGate = (c.gates || []).find((g) => g >= t);
+    let cells = "", months = "", lastM = -1;
+    for (let w = 0; w < weeksN; w++) {
+      const ws = addDaysS(first, w * 7), m = parseYmd(addDaysS(ws, 6)).getMonth();
+      if (m !== lastM) { months += `<span class="ml" style="grid-column:${w + 2} / span 4">${parseYmd(addDaysS(ws, 6)).toLocaleDateString("en-US", { month: "short" })}</span>`; lastM = m; }
+      for (let i = 0; i < 7; i++) {
+        const d = addDaysS(ws, i), inR = d >= c.start && d <= c.end;
+        let cls = "cell";
+        if (inR) { cls += " in"; if (d <= t && gLogged(c, d)) cls += " l" + Math.round((gScore(c, d) / H) * 5); if (d === t) cls += " now"; if ((c.gates || []).includes(d)) cls += " gate"; }
+        cells += `<button type="button" class="${cls}" style="grid-column:${w + 2};grid-row:${i + 2}"${inR ? ` data-act="g-open" data-d="${d}" aria-label="${longDate(d)}${d <= t && gLogged(c, d) ? ", score " + gScore(c, d) : ""}"` : ' disabled tabindex="-1" aria-hidden="true"'}></button>`;
+      }
+    }
+    const dl = ["", "Mon", "", "Wed", "", "Fri", ""].map((x, i) => `<span class="dl" style="grid-row:${i + 2}">${x}</span>`).join("");
+    return gHead(c, "The year so far") +
+      `<section class="kpis span-all g-kpis">${kp4("Logged", ys.logged, "/" + gTotal(c), "days", "var(--c1)")}${kp4("Average", ys.avg == null ? "–" : ys.avg.toFixed(1), "/" + H, "habit score", "var(--c2)")}${kp4("Good days", ys.good, "", "at " + gGood(c) + "+", "var(--good)")}${kp4("Best streak", ys.best, "d", nextGate ? "next check-in " + fmtShort(nextGate) : "", "var(--c4)")}</section>` +
+      panel("Every day of the year", "TAP A DAY TO OPEN IT", `<div class="heat-scroll"><div class="heat" style="grid-template-columns:28px repeat(${weeksN},minmax(12px,1fr))">${months}${dl}${cells}</div></div>
+        <div class="g-legend"><span>Score</span><span class="cell in"></span><span class="cell l1"></span><span class="cell l2"></span><span class="cell l3"></span><span class="cell l4"></span><span class="cell l5"></span><span>more</span>${(c.gates || []).length ? `<span class="cell in gate"></span><span>Check-in day</span>` : ""}</div>`, "span-all");
+  }
+  const numOf = (v) => { if (v == null || v === "") return null; const n = Number(String(v).replace(/[$,\s]/g, "")); return isFinite(n) ? n : null; };
+  function gScorecard(c) {
+    const ys = gYearStats(c), cols = c.cols || [];
+    const groups = (c.metrics || []).map(([g, list]) => panel(g, list.length + " MEASURE" + (list.length > 1 ? "S" : ""), list.map(([k, label, goal]) => {
+      const r = (gm().metrics.get(k) || {}).vals || {}, st = numOf(r.start);
+      let last = null; cols.slice(1).reverse().some(([ck]) => { const v = numOf(r[ck]); if (v != null) { last = v; return true; } return false; });
+      const dv = st != null && last != null ? Math.round((last - st) * 100) / 100 : null;
+      return `<div class="g-metric"><div class="g-mh"><b>${esc(label)}</b>${dv != null ? `<span class="g-chg ${dv > 0 ? "up" : dv < 0 ? "dn" : ""}">${dv > 0 ? "+" : ""}${dv.toLocaleString("en-US")}</span>` : ""}</div>
+        ${k === "habit" && ys.avg != null ? `<div class="muted small">Your average so far: ${ys.avg.toFixed(1)}</div>` : ""}
+        <label class="g-goal">Goal<input class="field small" data-gm="${esc(k)}" data-f="goal" id="gm-${esc(k)}-goal" value="${esc(r.goal != null ? r.goal : goal || "")}"></label>
+        <div class="g-cols" style="grid-template-columns:repeat(${cols.length},minmax(0,1fr))">${cols.map(([ck, cl]) => `<label><span title="${esc(cl)}">${esc(cl.split(" · ")[0])}</span><input class="field small" inputmode="decimal" data-gm="${esc(k)}" data-f="${ck}" id="gm-${esc(k)}-${ck}" value="${esc(r[ck] != null ? r[ck] : "")}"></label>`).join("")}</div></div>`;
+    }).join(""))).join("");
+    return gHead(c, "Scorecard") + `<p class="span-all muted g-intro">Fill in the start column at the beginning, then the next column at each check-in. Change compares your latest number with where you started. Goals are yours to edit.</p><div class="g-cards span-all">${groups}</div>`;
+  }
+  function gPlan(c) {
+    const t = todayS(), cur = gPhase(c, t), k = c.kickoff;
+    const phases = (c.phases || []).map((p, i) => { const done = p.items.filter((_, j) => taskDone(p.id + "-" + j)).length;
+      return panel("Phase " + (i + 1) + " · " + p.n, `${esc((p.when || "").toUpperCase())} · ${done}/${p.items.length}`, `<ul class="g-items">${p.items.map((it, j) => gCheck(p.id + "-" + j, it)).join("")}</ul><p class="g-gate">${esc(p.gate || "")}</p>`, p === cur ? "g-now" : ""); }).join("");
+    return gHead(c, "The plan") +
+      `<div class="tr-layout span-all"><div class="stack">
+        ${k ? panel(k.title || "Kickoff", `${k.items.filter((b) => taskDone(b.id)).length}/${k.items.length} DONE`, `<ul class="g-items">${k.items.map((b) => gCheck(b.id, b.t, b.s)).join("")}</ul>`) : ""}
+        ${(c.rules || []).length ? panel("The rules", "", `<ol class="g-rules">${c.rules.map((r) => `<li><b>${esc(r[0])}</b> ${esc(r[1])}</li>`).join("")}</ol>`) : ""}
+        ${(c.faults || []).length ? `<details class="panel g-faults"><summary>A rule for each fault you named</summary><ul class="g-tally">${c.faults.map((f) => `<li class="col"><span class="muted">${esc(f[0])}</span><span>${esc(f[1])}</span></li>`).join("")}</ul></details>` : ""}
+      </div><div class="stack">
+        ${(c.rhythm || []).length ? panel("The rhythm", "", `<ul class="g-tally">${c.rhythm.map((r) => `<li class="col"><span><b>${esc(r[0])}</b> <span class="muted">· ${esc(r[1])}</span></span><span>${esc(r[2])}</span></li>`).join("")}</ul>`) : ""}
+        ${panel("Setup", "THIS DEVICE", `${(c.links || []).map((l) => `<a class="btn block" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)} ↗</a>`).join("")}
+          <button type="button" class="btn block" data-act="g-export">Save setup file</button><button type="button" class="btn block danger" data-act="g-reset">Replace setup</button>
+          <p class="muted small">Replacing the setup keeps every day you've logged.</p>`)}
+      </div></div>
+      <div class="g-phases span-all">${phases}</div>`;
+  }
+  function renderGoals() {
+    const c = GC();
+    if (!c) return `<div class="grid">${gSetup()}</div>`;
+    const body = gView === "week" ? gWeek(c) : gView === "year" ? gYear(c) : gView === "score" ? gScorecard(c) : gView === "plan" ? gPlan(c) : gToday(c);
+    return `<div class="grid g-grid">${body}</div>`;
+  }
+  // Home: compact habit check-in
+  function goalsHomePanel(t) {
+    const c = GC();
+    if (!c) return panel("Year 31 goals", "NOT SET UP", `<p class="tr-p">Import your Year 31 setup to track your daily habits here.</p><a class="btn primary block" href="#goals">Set up</a>`);
+    const sc = gScore(c, t), live = t >= c.start && t <= c.end, n = daysBetween(c.start, t) + 1;
+    return panel(c.name || "Goals", live ? `DAY ${n} / ${gTotal(c)}` : "", (live ? habitButtons(c, t, false).replace('class="g-habits"', 'class="g-habits compact"') : `<p class="tr-p">Starts ${fmtShort(c.start)}.</p>`) +
+      `<div class="chart-sum"><span>Today <b>${sc}/${c.habits.length}</b></span><span>Streak <b>${gStreak(c, t)}d</b></span>${(() => { const a = gWeekAvg(c, sundayOf(t)); return a == null ? "" : `<span>Week avg <b>${a.toFixed(1)}</b></span>`; })()}</div><a class="btn block" href="#goals">Open ${esc(c.name || "goals")}</a>`);
+  }
+  function habitRadar(t) {
+    const c = GC(); if (!c) return null;
+    const areas = c.habits.map((h) => { let n = 0, d0 = 0; for (let i = 0; i < 7; i++) { const d = addDaysS(t, -i); if (d < c.start || d > c.end) continue; d0++; if (habitOn(d, h)) n++; } return { k: (h.short || h.t).toUpperCase(), v: d0 ? Math.round((n / d0) * 100) : 0, t: Math.round((gGood(c) / c.habits.length) * 100) }; });
+    return panel("Habit radar", "% OF LAST 7 DAYS", radar(areas).replace("Life balance", "Habits, percent of the last 7 days"));
+  }
+  function countersPanel(t) {
+    const c = GC(); if (!c || !(c.counters || []).length) return null;
+    const mon = mondayOfS(t), days = [0, 1, 2, 3, 4, 5, 6].map((n) => addDaysS(mon, n)).filter((d) => d <= t);
+    return panel("Health", "THIS WEEK", `<div class="readouts">${c.counters.slice(0, 6).map((ct, i) => {
+      const series = days.map((d) => ((gDay(d) || {}).c || {})[ct.k] || 0), tot = series.reduce((a, b) => a + b, 0), tg = ctrTarget(ct, t);
+      const over = tg.max != null && series.some((v, k) => { const tt = ctrTarget(ct, days[k]); return tt.max != null && v > tt.max; });
+      return `<div class="readout"><div class="ro-k">${esc(ct.n.replace(/\s*\(.*\)/, ""))}</div><div class="ro-v">${tot}<small>this wk</small></div><div class="ro-d ${over ? "down" : "up"}">${over ? "Over target" : ct.good === "more" ? "Today " + series[series.length - 1] : "On target"}</div>${series.length > 1 ? sparkline(series, ["var(--c2)", "var(--c3)", "var(--c4)", "var(--c1)", "var(--c5)", "var(--c2)"][i]) : ""}</div>`; }).join("")}</div>`);
+  }
+  function gInput(el) {
+    const c = GC(); if (!c) return;
+    if (el.dataset.g === "note") quietly(() => editDay(gSelD(c), (r) => { r.note = el.value; }));
+    else if (el.dataset.gw) { const sun = sundayOf(gSelD(c)), w = gm().weeks.get(sun) || {}; quietly(() => upsert("gweek", "sun", sun, { win: w.win || "", miss: w.miss || "", fix: w.fix || "", [el.dataset.gw]: el.value })); }
+    else if (el.dataset.gm) { const k = el.dataset.gm, vals = Object.assign({}, (gm().metrics.get(k) || {}).vals); vals[el.dataset.f] = el.value; quietly(() => upsert("gmetric", "key", k, { vals })); }
+  }
+  function gClick(act, b) {
+    const c = GC();
+    if (act === "g-view") { gView = b.dataset.v; store.set("cc-goal-view", gView); render(); window.scrollTo(0, 0); return true; }
+    if (act === "g-import") { importConfig(($("#g-paste") || {}).value || ""); return true; }
+    if (act === "g-starter") { db.meta("goalsConfig", STARTER()); toast("Starter goals set up. Replace them anytime in Plan."); return true; }
+    if (!c) return false;
+    if (act === "g-habit") { const d = b.dataset.d, h = c.habits.find((x) => x.k === b.dataset.k); if (habitAuto(d, h) && !habitManual(d, h)) { toast("Logged from today's workout"); return true; } editDay(d, (r) => { r.h[h.k] = !r.h[h.k]; }); return true; }
+    if (act === "g-inc" || act === "g-dec") { editDay(gSelD(c), (r) => { r.c[b.dataset.k] = Math.max(0, (r.c[b.dataset.k] || 0) + (act === "g-inc" ? 1 : -1)); }); return true; }
+    if (act === "g-day") { const n = +b.dataset.n; gSel = n === 0 ? null : gClamp(c, addDaysS(gSelD(c), n)); if (gSel === todayS()) gSel = null; render(); return true; }
+    if (act === "g-open") { gSel = b.dataset.d === todayS() ? null : b.dataset.d; gView = "today"; store.set("cc-goal-view", gView); if (view !== "goals") location.hash = "#goals"; else render(); window.scrollTo(0, 0); return true; }
+    if (act === "g-task") { const id = b.dataset.id; upsert("gtask", "tid", id, { done: !taskDone(id) }); return true; }
+    if (act === "g-export") { const blob = new Blob([JSON.stringify(c, null, 1)], { type: "application/json" }), a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = (c.name || "goals").toLowerCase().replace(/\W+/g, "-") + "-setup.json"; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); return true; }
+    if (act === "g-reset") { if (b.dataset.armed) { db.meta("goalsConfig", null); toast("Setup removed. Your logged days are kept."); } else { b.dataset.armed = "1"; b.textContent = "Tap again to replace"; } return true; }
+    return false;
+  }
+
   /* ---------- other sections: placeholders until their build step ---------- */
   const SOON = {
     meetings: { step: "2.3", title: "Meetings", desc: "Meeting notes that turn action items into to-dos.", items: ["Date, attendees and agenda", "Notes with AI: lines that become to-dos", "Upcoming meetings on Home"] },
@@ -1177,7 +1426,7 @@
     });
     const a = document.activeElement, fid = a && a.id && $("#view").contains(a) ? a.id : null;
     let s0 = null, s1 = null; if (fid) { try { s0 = a.selectionStart; s1 = a.selectionEnd; } catch (e) {} }
-    $("#view").innerHTML = view === "home" ? renderHome() : view === "todos" ? renderTodos() : view === "meetings" ? renderMeetings() : view === "training" ? renderTraining() : renderSoon(view);
+    $("#view").innerHTML = view === "home" ? renderHome() : view === "todos" ? renderTodos() : view === "meetings" ? renderMeetings() : view === "training" ? renderTraining() : view === "goals" ? renderGoals() : renderSoon(view);
     if (fid) { const el = document.getElementById(fid); if (el) { el.focus({ preventScroll: true }); try { if (s0 != null) el.setSelectionRange(s0, s1); } catch (e) {} } }
     startCore();
   }
@@ -1195,6 +1444,7 @@
     const b = e.target.closest("[data-act]");
     if (!b) return;
     const act = b.dataset.act, id = b.dataset.id;
+    if (act.startsWith("g-") && gClick(act, b)) return;
     if (act === "toggle") toggleDone(id);
     else if (act === "star") toggleStar(id);
     else if (act === "edit") openEditor(id);
@@ -1215,9 +1465,12 @@
     else if (act === "brief") { if (brief.on) stopBrief(); else startBrief(); }
   });
   $("#view").addEventListener("keydown", (e) => {
-    if ((e.key === "Enter" || e.key === " ") && e.target.dataset && e.target.dataset.act === "brief") { e.preventDefault(); e.target.click(); }
+    if ((e.key === "Enter" || e.key === " ") && e.target.dataset && (e.target.dataset.act === "brief" || e.target.dataset.act === "g-open") && e.target.tagName !== "BUTTON") { e.preventDefault(); e.target.click(); }
   });
-  $("#view").addEventListener("input", (e) => { if (e.target.classList && e.target.classList.contains("tr-in")) trInput(e.target); });
+  $("#view").addEventListener("input", (e) => {
+    if (e.target.classList && e.target.classList.contains("tr-in")) trInput(e.target);
+    else if (e.target.dataset && (e.target.dataset.g || e.target.dataset.gw || e.target.dataset.gm)) gInput(e.target);
+  });
   $("#view").addEventListener("submit", (e) => {
     if (e.target.id === "mqa-form") { e.preventDefault(); const inp = $("#mqa-text"); quickAddMeeting(inp.value); inp.value = ""; const n = $("#mqa-text"); if (n) n.focus(); return; }
     if (e.target.id !== "qa-form") return;
@@ -1225,6 +1478,7 @@
   });
   $("#view").addEventListener("change", (e) => {
     if (e.target.id === "proj-filter") { projFilter = e.target.value; render(); }
+    if (e.target.id === "g-file" && e.target.files && e.target.files[0]) { const fr = new FileReader(); fr.onload = () => importConfig(String(fr.result || "")); fr.readAsText(e.target.files[0]); }
     if (e.target.id === "tr-lift") { trLift = e.target.value; store.set("cc-tr-lift", trLift); render(); }
   });
   let toastTimer, toastFn = null;
@@ -1285,6 +1539,8 @@
       if (carry.length) L.push(`${plural(carry.length, "item")} ${carry.length === 1 ? "carries" : "carry"} over, starting with ${clip(carry.slice().sort(sortTodos)[0].title)}.`);
       const noNotes = meetings().filter((m) => m.date === t && mEnd(m) <= d && !String(m.notes || "").trim());
       if (noNotes.length) L.push(`${plural(noNotes.length, "meeting")} from today ${noNotes.length === 1 ? "has" : "have"} no notes yet: ${sayList(noNotes.slice(0, 3).map((m) => clip(m.title)))}.`);
+      { const gc = GC(); if (gc && t >= gc.start && t <= gc.end) { const open = gc.habits.filter((x) => !habitOn(t, x)), sc = gc.habits.length - open.length;
+        L.push(open.length ? `Habits today: ${sc} of ${gc.habits.length}. Still open: ${sayList(open.map((x) => x.t))}.` : `All ${gc.habits.length} habits are done today.`); } }
       { const dk = dayKey(t), s = wByDate(t);
         if (MAIN5.includes(dk) && !(s && s.done)) L.push(`Today's ${PLAN[dk].name} workout isn't logged yet.`);
         const tk = SCHED[parseYmd(tom).getDay()]; L.push(tk === "rest" ? "Tomorrow is a rest day." : `Tomorrow's training is ${PLAN[tk].name}.`); }
@@ -1307,6 +1563,8 @@
       if (planned.length) L.push(`Also on today's list: ${sayList(planned.slice(0, 3).map((i) => clip(i.title)))}${planned.length > 3 ? ", and more" : ""}.`);
       if (due.length) L.push(`Due today: ${sayList(due.slice(0, 3).map((i) => clip(i.title)))}${due.length > 3 ? ", and more" : ""}.`);
       if (wait.length) L.push(`You're waiting on ${sayList(wait.slice(0, 3).map((i) => i.waitingOn + " for " + clip(i.title)))}.`);
+      { const gc = GC(); if (gc && t >= gc.start && t <= gc.end) { const y = addDaysS(t, -1), ys = gScore(gc, y), st = gStreak(gc, t), n = daysBetween(gc.start, t) + 1;
+        L.push(`${gc.name || "Goals"}, day ${n}.${y >= gc.start ? ` Yesterday you scored ${ys} of ${gc.habits.length}.` : ""}${st > 1 ? ` You're on a ${st} day streak.` : ys < gGood(gc) && y >= gc.start ? " Never miss twice. Get today back on track." : ""}`); } }
       const ms = meetings().filter((m) => m.date === t && mEnd(m) > d).sort(sortMeet);
       if (ms.length) { const m = ms[0], w = whoList(m);
         L.push(`You have ${plural(ms.length, "meeting")} ${h < 12 ? "today" : "left today"}. ${isLive(m, d) ? "Happening now" : "Next up"}: ${clip(m.title)}${m.time && !isLive(m, d) ? " at " + fmtTime(mStart(m)) : ""}${w.length ? ", with " + sayList(w.slice(0, 3)) : ""}.`); }
@@ -1317,7 +1575,7 @@
         else L.push(`Training today is ${P.name}${dk === "zone2" ? ", which is optional" : ""}, week ${Math.min(12, Math.max(1, bwk))}${ph === "deload" ? ", a deload week, so go lighter" : ph === "test" ? ", test week" : ""}.`); }
       if (!over.length && !missed.length && !due.length) L.push(planned.length || topOpen.length ? "Nothing is overdue." : "Nothing overdue and nothing due today.");
     }
-    L.push("Year 31 goals will join this briefing in a later update.");
+    L.push("That's your briefing.");
     return L;
   }
   function pickVoice() {

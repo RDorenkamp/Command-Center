@@ -11,6 +11,6 @@ A personal command center for work, training and Year 31 goals. It's a Progressi
 - [x] 2.2 To-dos (saved on each device)
 - [x] 2.3 Meetings (agenda, notes, AI: lines become to-dos)
 - [x] 2.4 Training (12-week plan, Training mode with rest + interval timers, progress charts)
-- [ ] 2.5 Year 31 goals and health
+- [x] 2.5 Goals engine (Year 31 setup is imported privately, never in this public code)
 - [ ] 2.5b Stocks: live-ish holdings and watchlist (Finnhub)
 - [ ] 2.6 Home dashboard on real data

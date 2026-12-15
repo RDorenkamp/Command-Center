@@ -9,6 +9,7 @@
   const KEY = "cc-data-v1";
   const SNAP_KEY = "cc-snaps";
   const OLD = "2000-01-01T00:00:00.000Z";
+  const NATURAL = { gday: "date", gweek: "sun", gmetric: "key", gtask: "tid", workout: "date" };
   const listeners = [], localListeners = [];
   // dirty / dirtyMeta: changes made on this device that the cloud hasn't confirmed yet
   let state = { items: [], meta: {}, metaAt: {}, dirty: {}, dirtyMeta: {} };
@@ -115,7 +116,22 @@
       let n = 0;
       b.items.forEach((x) => {
         if (!x || typeof x.id !== "string") return;
+        // Goals records are one-per-day/week/task: match by that key so a restore never makes a duplicate
+        const nk = NATURAL[x.kind];
+        if (nk && !find(x.id)) { const twin = state.items.find((i) => i.kind === x.kind && i[nk] === x[nk]); if (twin) x = Object.assign({}, x, { id: twin.id }); }
         const it = find(x.id);
+        // A goals day logged in both places: keep both (a habit counts if either has it, higher counter, both notes)
+        if (it && x.kind === "gday" && !it.deleted && !x.deleted) {
+          const h = Object.assign({}, it.h), c = Object.assign({}, it.c);
+          Object.keys(x.h || {}).forEach((k) => { if (x.h[k]) h[k] = true; });
+          Object.keys(x.c || {}).forEach((k) => { c[k] = Math.max(c[k] || 0, x.c[k] || 0); });
+          const a = (it.note || "").trim(), b2 = (x.note || "").trim();
+          const note = !a ? b2 : !b2 || a.indexOf(b2) >= 0 ? it.note : it.note + " · " + b2;
+          if (JSON.stringify([h, c, note]) !== JSON.stringify([it.h || {}, it.c || {}, it.note || ""])) {
+            Object.assign(it, { h, c, note, updatedAt: nowIso() }); state.dirty[it.id] = 1; n++;
+          }
+          return;
+        }
         if (!it) { state.items.push(clone(x)); state.dirty[x.id] = 1; n++; }
         else if ((x.updatedAt || "") > (it.updatedAt || "")) { replace(it, clone(x)); state.dirty[x.id] = 1; n++; }
       });

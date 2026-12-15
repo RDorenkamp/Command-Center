@@ -9,7 +9,7 @@
   const KEY = "cc-data-v1";
   const SNAP_KEY = "cc-snaps";
   const OLD = "2000-01-01T00:00:00.000Z";
-  const NATURAL = { gday: "date", gweek: "sun", gmetric: "key", gtask: "tid", workout: "date" };
+  const NATURAL = { gday: "date", gweek: "sun", gmetric: "key", gtask: "tid", workout: "date", review: "week", project: "name" };
   const listeners = [], localListeners = [];
   // dirty / dirtyMeta: changes made on this device that the cloud hasn't confirmed yet
   let state = { items: [], meta: {}, metaAt: {}, dirty: {}, dirtyMeta: {} };

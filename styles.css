@@ -827,3 +827,34 @@ button.sys-item:focus-visible{outline:2px solid var(--accent);outline-offset:2px
 .w-big small{font-size:14px;color:var(--muted)}
 .muted.small{font-size:13px}
 @media (max-width:560px){.w-chips{padding-left:0;gap:5px}.w-chips .dchip{min-width:38px;padding:0 5px;font-size:11.5px}}
+
+/* ---------- Projects + People ---------- */
+.td-mode{display:flex;width:100%;margin:10px 0 4px}
+.td-mode button{flex:1;min-height:40px;white-space:nowrap;padding:0 6px}
+.td-mode .n{color:var(--danger);margin-left:2px}
+.pcards{display:grid;gap:10px;margin:10px 0}
+@media (min-width:700px){.pcards{grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}}
+.pcard{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:6px;padding:14px;border:1px solid var(--line);border-radius:12px;background:rgba(var(--accent-rgb),.04);min-width:0}
+.pcard:hover,.pcard:focus-visible{border-color:var(--line-strong);outline:none}
+.pc-tags{display:flex;gap:6px;align-items:center}
+.pstat{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;padding:2px 7px;border-radius:5px;border:1px solid var(--line);color:var(--accent)}
+.pstat.hold{color:var(--muted)} .pstat.done{color:var(--good,#5ee6a8)}
+.pc-name{font-size:17px;font-weight:700;overflow-wrap:anywhere}
+.pc-goal{color:var(--muted);font-size:14px;overflow-wrap:anywhere}
+.pc-nums{display:flex;flex-wrap:wrap;gap:4px 12px;font-family:var(--f-mono);font-size:11.5px;color:var(--muted)}
+.pc-next{display:flex;flex-direction:column;gap:2px;font-size:14.5px;border-top:1px solid var(--line);padding-top:8px;overflow-wrap:anywhere}
+.pc-next b{font-family:var(--f-mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.bad{color:var(--danger)}
+.proj-add{flex-wrap:wrap}
+.proj-add #np-name{flex:1 1 180px}.proj-add #np-goal{flex:2 1 220px}
+.pe-name{font-size:20px;font-weight:700;margin:4px 0 6px}
+.ppl-grid{display:grid;gap:14px;margin-top:14px;align-items:start}
+@media (min-width:760px){.ppl-grid{grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}}
+.person .p-head{margin-bottom:4px}
+.small-btn{min-height:34px;padding:0 10px;font-size:12px}
+.pp-meet{margin:2px 0 10px;font-size:14px}
+.person .tg-label{margin-top:12px}
+.person .todo .w-chips{width:100%;padding-left:38px;margin-top:4px}
+.ppl-others{margin-top:14px}
+.m-raise{border:1px solid var(--line-strong);border-radius:10px;padding:10px 12px;margin:10px 0;background:rgba(var(--accent-rgb),.05)}
+.m-raise ul{margin:6px 0 8px;padding-left:18px;font-size:15px}

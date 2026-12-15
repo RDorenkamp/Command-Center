@@ -324,8 +324,10 @@
     if (ap !== bp) return ap - bp;
     return (a.createdAt || "") < (b.createdAt || "") ? -1 : 1;
   }
-  const projects = () => [...new Set(todos().map((i) => (i.project || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const people = () => [...new Set(todos().map((i) => (i.waitingOn || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const projects = () => allProjects().filter((p) => p.status !== "done").map((p) => p.name);
+  const people = () => { const m = new Map(); todos().forEach((i) => [i.waitingOn, i.discussWith].forEach((n) => { n = (n || "").trim(); if (n && !m.has(n.toLowerCase())) m.set(n.toLowerCase(), n); }));
+    db.all().filter((i) => i.kind === "meeting").forEach((mt) => (mt.who || "").split(/[,;]/).map((x) => x.trim()).filter(Boolean).forEach((n) => { if (!m.has(n.toLowerCase())) m.set(n.toLowerCase(), n); }));
+    return [...m.values()].sort((a, b) => a.localeCompare(b)); };
   const top3Today = () => todos().filter((i) => i.top3 === todayS()).sort((a, b) => (a.top3At || "") < (b.top3At || "") ? -1 : 1);
 
   function dueLabel(i) {
@@ -373,6 +375,8 @@
   const group = (label, list, cls) => list.length ? `<div class="tgroup ${cls || ""}"><h3 class="tg-label">${label} <span class="n">${list.length}</span></h3><ul class="todo-list">${list.map((i) => todoRow(i)).join("")}</ul></div>` : "";
 
   function renderTodos() {
+    if (todoMode === "projects") return renderProjectsView();
+    if (todoMode === "people") return renderPeopleView();
     const all = todos().filter(inScope).filter((i) => !projFilter || i.project === projFilter);
     const open = all.filter(isOpen).sort(sortTodos);
     const t = todayS();
@@ -408,7 +412,7 @@
     const fchip = (id, label) => `<button type="button" class="fchip" data-act="tfilter" data-f="${id}" aria-pressed="${todoFilter === id}">${label}<span class="n">${counts[id]}</span></button>`;
     const projs = projects();
     return `<section class="panel todo-panel">
-      <div class="p-head"><h2 class="p-title">To-dos</h2>${scopeSeg()}</div>
+      <div class="p-head"><h2 class="p-title">To-dos</h2>${scopeSeg()}</div>${modeBar()}
       <form class="quick-add" id="qa-form" autocomplete="off">
         <label class="sr" for="qa-text">New to-do</label>
         <input id="qa-text" class="field" placeholder="Add a to-do and press Enter" enterkeyhint="done">
@@ -485,6 +489,7 @@
           <label class="flabel col" for="sf-project">Project<input id="sf-project" class="field" list="dl-projects" placeholder="None" value="${esc(st.project || "")}"></label>
           <label class="flabel col" for="sf-wait">Waiting on<input id="sf-wait" class="field" list="dl-people" placeholder="Nobody" value="${esc(st.waitingOn || "")}"></label>
         </div>
+        <label class="flabel col" for="sf-talk">Discuss with<input id="sf-talk" class="field" list="dl-people" placeholder="Someone to raise this with (optional)" value="${esc(st.discussWith || "")}"></label>
         <label class="flabel col" for="sf-notes">Notes<textarea id="sf-notes" class="field" rows="3" placeholder="Details, links, phone numbers…">${esc(st.notes || "")}</textarea></label>
         ${st.meetingId && db.get(st.meetingId) ? `<button type="button" class="linkbtn" data-sact="open-meeting">Open the meeting it came from</button>` : ""}
         <datalist id="dl-projects">${projects().map((p) => `<option value="${esc(p)}">`).join("")}</datalist>
@@ -505,7 +510,7 @@
     if (st.kind === "meeting") {
       st.title = g("#sf-title"); st.where = g("#sf-where").trim(); st.who = g("#sf-who").trim(); st.project = g("#sf-project").trim();
       st.agenda = g("#sf-agenda"); st.notes = g("#sf-notes"); const tm = g("#sf-time"); st.time = /^\d{2}:\d{2}/.test(tm) ? tm.slice(0, 5) : null;
-    } else { st.title = g("#sf-title"); st.project = g("#sf-project").trim(); st.waitingOn = g("#sf-wait").trim(); st.notes = g("#sf-notes"); }
+    } else { st.title = g("#sf-title"); st.project = g("#sf-project").trim(); st.waitingOn = g("#sf-wait").trim(); st.discussWith = g("#sf-talk").trim(); st.notes = g("#sf-notes"); }
     document.querySelectorAll("#sheet-root [data-sfi]").forEach((el) => { st[el.dataset.sfi] = validDate(el.value); });
   }
   function closeSheet() { sheetState = null; drawSheet(); const f = $("#fab"); if (f && view !== "todos") f.focus(); }
@@ -518,7 +523,7 @@
       toast("Top 3 is full, so it wasn't starred."); st.top3 = null;
     }
     const fields = { title, notes: st.notes, area: st.area || "work", project: st.project, due: st.due || null, planDay: st.planDay || null,
-      priority: st.priority || "normal", waitingOn: st.waitingOn, top3: st.top3 || null };
+      priority: st.priority || "normal", waitingOn: st.waitingOn, discussWith: st.discussWith || "", top3: st.top3 || null };
     if (fields.top3 && !(st.id && (db.get(st.id) || {}).top3At)) fields.top3At = new Date().toISOString();
     lastArea = fields.area; store.set("cc-last-area", lastArea);
     if (st.id) { db.update(st.id, fields); toast("Saved"); }
@@ -534,6 +539,11 @@
       if (act === "close") closeSheet();
       else if (act === "open-meeting") openMeeting(sheetState.meetingId);
       else if (act === "copy") { readSheetInputs(); copyText(meetingText(meetingFields(sheetState))).then((ok) => toast(ok ? "Copied. Paste it into Claude for a recap." : "Couldn't copy on this device.")); }
+      else if (act === "raise") {
+        readSheetInputs(); const names = (sheetState.who || "").split(/[,;]/).map((x) => x.trim()).filter(Boolean), have = (sheetState.agenda || "").split("\n").map((x) => x.trim().toLowerCase());
+        const add = raiseFor(names).map((i) => i.title).filter((t) => !have.includes(t.toLowerCase()));
+        sheetState.agenda = [(sheetState.agenda || "").trim(), ...add].filter(Boolean).join("\n"); drawSheet(); toast(add.length ? `Added ${add.length} to the agenda` : "Already on the agenda");
+      }
       else if (act === "repeat") {
         readSheetInputs(); const f = meetingFields(sheetState); f.date = addDaysS(f.date, 7); f.notes = ""; f.actions = {};
         db.add(f); toast(`Added again for ${dayName(f.date)} ${fmtShort(f.date)}`);
@@ -558,6 +568,7 @@
   }
   $("#sheet-root").addEventListener("change", (e) => { if (e.target.dataset.sfi) syncDateBox(e.target); });
   $("#sheet-root").addEventListener("input", (e) => { if (e.target.dataset.sfi) syncDateBox(e.target); });
+  $("#sheet-root").addEventListener("change", (e) => { if (e.target.id === "sf-who" && sheetState && sheetState.kind === "meeting") { readSheetInputs(); drawSheet(); } });
   $("#sheet-root").addEventListener("input", (e) => {
     if (e.target.id === "sf-notes" && sheetState && sheetState.kind === "meeting") { readSheetInputs(); const box = $("#sf-actions"); if (box) box.innerHTML = actionsPreview(sheetState); }
     if (e.target.id === "sf-wait") { // label switches between Due and Follow up
@@ -729,12 +740,15 @@
           <label class="flabel col" for="sf-where">Where<input id="sf-where" class="field" placeholder="Teams, office…" value="${esc(st.where || "")}"></label>
           <label class="flabel col" for="sf-project">Project<input id="sf-project" class="field" list="dl-projects" placeholder="None" value="${esc(st.project || "")}"></label>
         </div>
-        <label class="flabel col" for="sf-who">Who<input id="sf-who" class="field" placeholder="Names, separated by commas" value="${esc(st.who || "")}"></label>
+        <label class="flabel col" for="sf-who">Who<input id="sf-who" class="field" list="dl-people" placeholder="Names, separated by commas" value="${esc(st.who || "")}"></label>
+        ${(() => { const names = (st.who || "").split(/[,;]/).map((x) => x.trim()).filter(Boolean), rs = names.length ? raiseFor(names) : [];
+          return rs.length ? `<div class="m-raise"><span class="flabel">To raise with ${esc(names.length === 1 ? names[0] : "them")} · ${rs.length}</span><ul>${rs.map((i) => `<li>${esc(i.title)}${names.length > 1 ? ` <span class="muted small">(${esc(i.discussWith)})</span>` : ""}</li>`).join("")}</ul><button type="button" class="btn small-btn" data-sact="raise">Add these to the agenda</button></div>` : ""; })()}
         <label class="flabel col" for="sf-agenda">Agenda<textarea id="sf-agenda" class="field" rows="3" placeholder="Topics to cover, one per line">${esc(st.agenda || "")}</textarea></label>
         <label class="flabel col" for="sf-notes">Notes<textarea id="sf-notes" class="field notes-in" rows="6" placeholder="What was said…&#10;AI: Send the revised quote&#10;AI @Mike: Confirm the crane date">${esc(st.notes || "")}</textarea></label>
         <p class="hint">Start a line with <b>AI:</b> and it becomes a to-do when you save. <b>AI @Mike:</b> makes it a to-do waiting on Mike.</p>
         <div id="sf-actions">${actionsPreview(st)}</div>
         <datalist id="dl-projects">${projects().map((p) => `<option value="${esc(p)}">`).join("")}</datalist>
+        <datalist id="dl-people">${people().map((p) => `<option value="${esc(p)}">`).join("")}</datalist>
         ${st.id ? `<div class="sheet-tools"><button type="button" class="btn" data-sact="copy">Copy for Claude</button><button type="button" class="btn" data-sact="repeat">Repeat next week</button></div>` : ""}
         <div class="sheet-actions">
           ${st.id ? `<button type="button" class="btn danger${st.confirmDel ? " armed" : ""}" data-sact="delete">${st.confirmDel ? "Tap again to delete" : "Delete"}</button>` : ""}
@@ -1446,6 +1460,149 @@
   }
 
   /* =========================================================
+     PROJECTS + PEOPLE (from the Field Book) — views inside To-dos
+     ========================================================= */
+  let todoMode = ["list", "projects", "people"].includes(store.get("cc-todo-mode")) ? store.get("cc-todo-mode") : "list";
+  let projOpen = null, showHold = false, showPDone = false, showProjDone = false;
+  const nk = (x) => String(x || "").trim().toLowerCase();
+  const projRecs = () => db.all().filter((i) => i.kind === "project");
+  const projRec = (name) => projRecs().find((r) => nk(r.name) === nk(name)) || null;
+  const meetingsAll = () => db.all().filter((i) => i.kind === "meeting");
+  function allProjects() {
+    const m = new Map();
+    projRecs().forEach((r) => m.set(nk(r.name), { name: r.name, rec: r }));
+    todos().concat(meetingsAll()).forEach((i) => { const n = (i.project || "").trim(); if (n && !m.has(nk(n))) m.set(nk(n), { name: n, rec: null }); });
+    return [...m.values()].map((p) => Object.assign(p, { status: (p.rec && p.rec.status) || "active", goal: (p.rec && p.rec.goal) || "", area: (p.rec && p.rec.area) || "work" }))
+      .filter((p) => scope === "all" || p.area === scope).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  function projStats(name) {
+    const k = nk(name), its = todos().filter((i) => nk(i.project) === k), open = its.filter(isOpen);
+    const mine = open.filter((i) => !i.waitingOn).sort((a, b) => (b.priority === "high") - (a.priority === "high") || sortTodos(a, b));
+    return { mine, waiting: open.filter((i) => i.waitingOn).sort(sortTodos), next: mine[0] || null, overdue: open.filter(isOverdue).length,
+      done: its.filter((i) => !isOpen(i)).sort((a, b) => ((a.doneAt || "") < (b.doneAt || "") ? 1 : -1)),
+      meets: meetingsAll().filter((m) => nk(m.project) === k).sort((a, b) => (a.date < b.date ? 1 : -1)) };
+  }
+  const stalledProjects = () => allProjects().filter((p) => p.status === "active" && !projStats(p.name).next);
+  function saveProj(name, patch) {
+    const r = projRec(name);
+    if (r) db.update(r.id, patch); else db.add(Object.assign({ kind: "project", name, goal: "", status: "active", area: scope !== "all" ? scope : lastArea }, patch));
+  }
+  function renameProj(oldName, newName) {
+    newName = newName.trim().replace(/\s+/g, " ");
+    if (!newName || newName === oldName || !allProjects().some((p) => p.name === oldName)) return;
+    if (nk(newName) !== nk(oldName) && allProjects().some((p) => nk(p.name) === nk(newName))) { toast("There's already a project with that name."); render(); return; }
+    const r = projRec(oldName), its = todos().concat(meetingsAll()).filter((i) => nk(i.project) === nk(oldName));
+    projOpen = newName;
+    quietly(() => { its.forEach((i) => db.update(i.id, { project: newName })); if (r) db.update(r.id, { name: newName }); else saveProj(newName, {}); });
+    render(); toast("Renamed");
+  }
+  const STATUS = { active: "Active", hold: "On hold", done: "Done" };
+  function modeBar() {
+    const b = (k, l, n) => `<button type="button" data-act="td-mode" data-m="${k}" aria-pressed="${todoMode === k}">${l}${n ? ` <span class="n">${n}</span>` : ""}</button>`;
+    const st = stalledProjects().length;
+    return `<div class="seg td-mode" role="group" aria-label="To-dos view">${b("list", "List")}${b("projects", "Projects", st ? st + "!" : "")}${b("people", "People")}</div>`;
+  }
+  function pcard(p) {
+    const s = projStats(p.name);
+    return `<button type="button" class="pcard" data-act="proj-open" data-name="${esc(p.name)}">
+      <span class="pc-tags"><span class="pstat ${p.status}">${STATUS[p.status]}</span>${scope === "all" && p.area === "personal" ? '<span class="chip personal">Personal</span>' : ""}</span>
+      <span class="pc-name">${esc(p.name)}</span>${p.goal ? `<span class="pc-goal">${esc(p.goal)}</span>` : ""}
+      <span class="pc-nums"><span>${s.mine.length} open</span><span>${s.waiting.length} waiting</span><span>${s.meets.length} meetings</span>${s.overdue ? `<span class="bad">${s.overdue} overdue</span>` : ""}</span>
+      ${p.status === "active" ? `<span class="pc-next"><b>Next step</b>${s.next ? esc(s.next.title) : '<span class="bad">None set. Add one.</span>'}</span>` : ""}</button>`;
+  }
+  function renderProjectsView() {
+    if (projOpen) { const p = allProjects().find((x) => nk(x.name) === nk(projOpen)) || (projRec(projOpen) ? { name: projOpen, rec: projRec(projOpen), status: "active", goal: "", area: "work" } : null); if (p) return renderProjectDetail(p); projOpen = null; }
+    const all = allProjects(), act = all.filter((p) => p.status === "active"), hold = all.filter((p) => p.status === "hold"), dn = all.filter((p) => p.status === "done");
+    act.sort((a, b) => (!projStats(a.name).next ? 0 : 1) - (!projStats(b.name).next ? 0 : 1) || a.name.localeCompare(b.name));
+    const grp = (label, list, open, act2) => list.length ? `<div class="tgroup"><h3 class="tg-label">${label} <span class="n">${list.length}</span> <button type="button" class="linkbtn" data-act="${act2}">${open ? "Hide" : "Show"}</button></h3>${open ? `<div class="pcards">${list.map(pcard).join("")}</div>` : ""}</div>` : "";
+    return `<section class="panel todo-panel">
+      <div class="p-head"><h2 class="p-title">Projects</h2>${scopeSeg()}</div>${modeBar()}
+      <form class="quick-add proj-add" id="np-form" autocomplete="off">
+        <label class="sr" for="np-name">New project name</label><input id="np-name" class="field" placeholder="New project name">
+        <label class="sr" for="np-goal">Goal</label><input id="np-goal" class="field" placeholder="Goal in one line (optional)">
+        <button class="btn primary" type="submit">Add</button></form>
+      <p class="tr-p">Every active project should always have a next step, an open to-do of yours. Projects without one are flagged.</p>
+      ${act.length ? `<div class="pcards">${act.map(pcard).join("")}</div>` : `<div class="empty">No active projects. Add one above, or type a project name on any to-do.</div>`}
+      ${grp("On hold", hold, showHold, "proj-showhold")}${grp("Done", dn, showProjDone, "proj-showdone")}
+    </section>`;
+  }
+  function renderProjectDetail(p) {
+    const s = projStats(p.name), list = (arr, empty) => arr.length ? `<ul class="todo-list">${arr.map((i) => todoRow(i)).join("")}</ul>` : `<div class="empty">${empty}</div>`;
+    return `<div class="grid">
+      <section class="panel span-all tr-head"><button type="button" class="linkbtn" data-act="proj-back">‹ All projects</button>
+        <div class="p-head"><div style="flex:1;min-width:0"><div class="tr-wk">Project${scope === "all" && p.area === "personal" ? " · Personal" : ""}</div>
+          <label class="sr" for="pe-name">Project name</label><input id="pe-name" class="field pe-name" value="${esc(p.name)}" data-old="${esc(p.name)}">
+          <label class="sr" for="pe-goal">Goal</label><input id="pe-goal" class="field pe-goal" placeholder="Goal in one line" value="${esc(p.goal)}" data-name="${esc(p.name)}"></div>
+          <div class="tr-tools"><div class="seg" role="group" aria-label="Status">${Object.keys(STATUS).map((k) => `<button type="button" data-act="proj-status" data-s="${k}" data-name="${esc(p.name)}" aria-pressed="${p.status === k}">${STATUS[k]}</button>`).join("")}</div>
+          <div class="seg" role="group" aria-label="Work or personal">${["work", "personal"].map((k) => `<button type="button" data-act="proj-area" data-a="${k}" data-name="${esc(p.name)}" aria-pressed="${p.area === k}">${AREAS[k]}</button>`).join("")}</div></div></div>
+        <form class="quick-add" id="pq-form" data-name="${esc(p.name)}" autocomplete="off"><label class="sr" for="pq-text">New to-do in this project</label><input id="pq-text" class="field" placeholder="Add a to-do to ${esc(p.name)}"><button class="btn primary" type="submit">Add</button></form>
+      </section>
+      <div class="tr-layout span-all"><div class="stack">
+        ${panel("Next step", s.next ? "" : p.status === "active" ? "NONE SET" : "", s.next ? `<ul class="todo-list">${todoRow(s.next)}</ul>` : `<div class="empty">No next step. Add a to-do above so this project keeps moving${p.status === "active" ? ", or put it on hold" : ""}.</div>`, s.next || p.status !== "active" ? "" : "w-alert")}
+        ${s.mine.length > 1 ? panel("Other open to-dos", s.mine.length - 1 + "", list(s.mine.slice(1), "")) : ""}
+        ${panel("Waiting on others", s.waiting.length + "", list(s.waiting, "Nothing handed off on this project."))}
+        ${s.done.length ? panel("Done", s.done.length + "", `<button type="button" class="linkbtn" data-act="proj-showpdone">${showPDone ? "Hide" : "Show"}</button>${showPDone ? list(s.done.slice(0, 40), "") : ""}`) : ""}
+      </div><div class="stack">
+        ${panel("Meetings", s.meets.length + "", s.meets.length ? `<ul class="w-meets">${s.meets.slice(0, 12).map((m) => `<li><span class="t">${esc(fmtShort(m.date))}</span><button class="linkish" data-act="medit" data-id="${esc(m.id)}">${esc(m.title)}</button></li>`).join("")}</ul>` : `<div class="empty">No meetings on this project. Set its Project when you add a meeting.</div>`)}
+        ${!s.mine.length && !s.waiting.length && !s.done.length && !s.meets.length && p.rec ? `<button type="button" class="btn danger block" data-act="proj-del" data-name="${esc(p.name)}">Delete empty project</button>` : ""}
+      </div></div></div>`;
+  }
+
+  /* People: a running agenda per person, built from "Discuss with", "Waiting on" and meeting attendees */
+  function peopleMap() {
+    const m = new Map(), get = (n) => { const k = nk(n); if (!m.has(k)) m.set(k, { name: String(n).trim(), raise: [], waiting: [], next: null, last: null }); return m.get(k); };
+    todos().forEach((i) => { if (!isOpen(i)) return; if ((i.discussWith || "").trim()) get(i.discussWith).raise.push(i); if ((i.waitingOn || "").trim()) get(i.waitingOn).waiting.push(i); });
+    const d = now();
+    meetingsAll().forEach((mt) => whoList(mt).forEach((n) => { const p = get(n);
+      if (mEnd(mt) > d) { if (!p.next || mStart(mt) < mStart(p.next)) p.next = mt; } else if (!p.last || mStart(mt) > mStart(p.last)) p.last = mt; }));
+    return [...m.values()];
+  }
+  const raiseFor = (names) => { const ks = names.map(nk); return todos().filter((i) => isOpen(i) && ks.includes(nk(i.discussWith))); };
+  function personCard(p) {
+    const rows = (arr, discuss) => `<ul class="todo-list">${arr.sort(sortTodos).map((i) => todoRow(i, { noStar: true, after: discuss ? `<div class="w-chips"><button type="button" class="dchip" data-act="ppl-discussed" data-id="${esc(i.id)}">Discussed</button></div>` : "" })).join("")}</ul>`;
+    return `<section class="panel person"><div class="p-head"><h2 class="p-title">${esc(p.name)}</h2><button type="button" class="btn small-btn" data-act="ppl-copy" data-name="${esc(p.name)}">Copy agenda</button></div>
+      ${p.next ? `<p class="pp-meet">Next: <button class="linkish" data-act="medit" data-id="${esc(p.next.id)}">${esc(p.next.title)}</button> · ${esc(dayLabel(p.next.date))}${p.next.time ? " " + esc(fmtTime(mStart(p.next))) : ""}</p>` : p.last ? `<p class="pp-meet muted">Last met ${esc(fmtShort(p.last.date))} · ${esc(p.last.title)}</p>` : ""}
+      <h3 class="tg-label">To raise <span class="n">${p.raise.length}</span></h3>${p.raise.length ? rows(p.raise, true) : '<p class="muted small">Nothing to raise.</p>'}
+      <h3 class="tg-label">Waiting on them <span class="n">${p.waiting.length}</span></h3>${p.waiting.length ? rows(p.waiting, false) : '<p class="muted small">Nothing outstanding.</p>'}</section>`;
+  }
+  function renderPeopleView() {
+    const soon = addDaysS(todayS(), 14), ppl = peopleMap();
+    const active = ppl.filter((p) => p.raise.length || p.waiting.length || (p.next && p.next.date <= soon))
+      .sort((a, b) => (b.raise.length + b.waiting.length) - (a.raise.length + a.waiting.length) || a.name.localeCompare(b.name));
+    const others = ppl.filter((p) => !active.includes(p)).sort((a, b) => a.name.localeCompare(b.name));
+    return `<section class="panel todo-panel">
+      <div class="p-head"><h2 class="p-title">People</h2>${scopeSeg()}</div>${modeBar()}
+      <p class="tr-p">A running agenda for each person. When you open a to-do, put a name under <b>Discuss with</b> or <b>Waiting on</b>. Check here before a 1:1, and tap <b>Discussed</b> once you've covered it.</p>
+    </section>
+    <div class="ppl-grid">${active.length ? active.map(personCard).join("") : `<div class="empty">No one yet. Open a to-do and add a name under Discuss with or Waiting on.</div>`}</div>
+    ${others.length ? `<p class="muted small ppl-others">Also in your meetings: ${others.map((p) => esc(p.name)).join(", ")}</p>` : ""}`;
+  }
+  function agendaText(name) {
+    const p = peopleMap().find((x) => nk(x.name) === nk(name)); if (!p) return "";
+    const L = [`1:1 with ${p.name}`, ""];
+    if (p.raise.length) { L.push("To raise:"); p.raise.forEach((i) => L.push("- " + i.title + (i.notes ? " (" + i.notes.split("\n")[0] + ")" : ""))); L.push(""); }
+    if (p.waiting.length) { L.push("Waiting on " + p.name + ":"); p.waiting.forEach((i) => L.push("- " + i.title + (i.due ? " (follow up " + fmtShort(i.due) + ")" : ""))); }
+    return L.join("\n").trim();
+  }
+  function ppClick(act, b) {
+    if (act === "td-mode") { todoMode = b.dataset.m; projOpen = null; store.set("cc-todo-mode", todoMode); render(); window.scrollTo(0, 0); }
+    else if (act === "proj-open") { projOpen = b.dataset.name; todoMode = "projects"; store.set("cc-todo-mode", todoMode); if (location.hash !== "#todos") location.hash = "#todos"; render(); window.scrollTo(0, 0); }
+    else if (act === "proj-back") { projOpen = null; render(); }
+    else if (act === "proj-status") { saveProj(b.dataset.name, { status: b.dataset.s }); toast(b.dataset.name + ": " + STATUS[b.dataset.s]); }
+    else if (act === "proj-area") saveProj(b.dataset.name, { area: b.dataset.a });
+    else if (act === "proj-showhold") { showHold = !showHold; render(); }
+    else if (act === "proj-showdone") { showProjDone = !showProjDone; render(); }
+    else if (act === "proj-showpdone") { showPDone = !showPDone; render(); }
+    else if (act === "proj-del") { const r = projRec(b.dataset.name); if (r) db.remove(r.id); projOpen = null; toast("Project deleted"); }
+    else if (act === "ppl-discussed") { const i = db.get(b.dataset.id); if (!i) return true; const who = i.discussWith, before = { discussWith: i.discussWith, notes: i.notes || "" };
+      db.update(i.id, { discussWith: "", notes: ((i.notes || "").trim() + `\nDiscussed with ${who} on ${fmtShort(todayS())}.`).trim() });
+      toast(`Discussed with ${who}`, "Undo", () => db.update(i.id, before)); }
+    else if (act === "ppl-copy") copyText(agendaText(b.dataset.name)).then((ok) => toast(ok ? "Agenda copied" : "Couldn't copy on this device."));
+    else return false;
+    return true;
+  }
+
+  /* =========================================================
      WEEK: plan the week + weekly review (from the Field Book)
      ========================================================= */
   let wkView = store.get("cc-week-view") === "review" ? "review" : "plan", planOff = 0, revOff = 0;
@@ -1533,6 +1690,7 @@
         ${overdue.length ? panel("Overdue from earlier", overdue.length + "", list(overdue, ""), "w-alert") : ""}
         ${panel("Due this week", dueWk.length + "", list(dueWk, "Nothing of yours is due this week."))}
         ${panel("Waiting on others", waiting.length + (chase ? " · " + chase + " TO CHASE" : ""), list(waiting, "Nothing handed off."))}
+        ${(() => { const st = stalledProjects(); return panel("Projects with no next step", st.length + "", st.length ? `<div class="dchips">${st.map((p) => `<button type="button" class="dchip" data-act="proj-open" data-name="${esc(p.name)}">${esc(p.name)}</button>`).join("")}</div><p class="muted small" style="margin:8px 0 0">Open each one and add a next step, or put it on hold.</p>` : `<div class="empty">Every active project has a next step.</div>`, st.length ? "w-alert" : ""); })()}
       </div><div class="stack">
         ${panel("Completed", done.length + " DONE", weekChart(perDay, mon) + `<div style="margin-top:10px">${list(done.slice(0, 12), "Nothing checked off this week.")}</div>${done.length > 12 ? `<p class="muted small">+${done.length - 12} more</p>` : ""}`)}
         ${topPanel(mon, "This week's top 3")}
@@ -1780,6 +1938,7 @@
     const act = b.dataset.act, id = b.dataset.id;
     if (act.startsWith("g-") && gClick(act, b)) return;
     if ((act.startsWith("wk-") || act === "wplan") && weekClick(act, b)) return;
+    if ((act.startsWith("proj-") || act.startsWith("ppl-") || act === "td-mode") && ppClick(act, b)) return;
     if (act === "toggle") toggleDone(id);
     else if (act === "star") toggleStar(id);
     else if (act === "edit") openEditor(id);
@@ -1810,12 +1969,19 @@
     else if (e.target.dataset && e.target.dataset.wr) wInput(e.target);
   });
   $("#view").addEventListener("submit", (e) => {
+    if (e.target.id === "np-form") { e.preventDefault(); const n = $("#np-name").value.trim().replace(/\s+/g, " "), g = $("#np-goal").value.trim(); if (!n) { toast("Give the project a name."); return; }
+      if (allProjects().some((p) => nk(p.name) === nk(n))) { toast("That project already exists."); return; }
+      saveProj(n, { goal: g }); projOpen = n; render(); toast("Project added. Now add its next step."); const q = $("#pq-text"); if (q) q.focus(); return; }
+    if (e.target.id === "pq-form") { e.preventDefault(); const inp = $("#pq-text"), title = inp.value.trim(); if (!title) return; const pn = e.target.dataset.name, r = projRec(pn);
+      db.add({ title, status: "open", priority: "normal", area: (r && r.area) || (scope !== "all" ? scope : lastArea), project: pn }); toast("Added to " + pn); const n2 = $("#pq-text"); if (n2) { n2.value = ""; n2.focus(); } return; }
     if (e.target.id === "mqa-form") { e.preventDefault(); const inp = $("#mqa-text"); quickAddMeeting(inp.value); inp.value = ""; const n = $("#mqa-text"); if (n) n.focus(); return; }
     if (e.target.id !== "qa-form") return;
     e.preventDefault(); const inp = $("#qa-text"); quickAdd(inp.value); inp.value = ""; inp.focus();
   });
   $("#view").addEventListener("change", (e) => {
     if (e.target.id === "proj-filter") { projFilter = e.target.value; render(); }
+    if (e.target.id === "pe-name") renameProj(e.target.dataset.old, e.target.value);
+    if (e.target.id === "pe-goal") saveProj(e.target.dataset.name, { goal: e.target.value.trim() });
     if (e.target.id === "g-file" && e.target.files && e.target.files[0]) { const fr = new FileReader(); fr.onload = () => importConfig(String(fr.result || "")); fr.readAsText(e.target.files[0]); }
     if (e.target.id === "tr-lift") { trLift = e.target.value; store.set("cc-tr-lift", trLift); render(); }
   });

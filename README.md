@@ -14,7 +14,8 @@ A personal command center for work, training and Year 31 goals. It's a Progressi
 - [x] 2.5 Goals engine (Year 31 setup is imported privately, never in this public code)
 - [ ] 2.5b Stocks: live-ish holdings and watchlist (Finnhub)
 - [ ] 2.6 Home dashboard on real data
-- [x] 2.6a Week: plan the week + weekly review (top 3 for next week)
+- [x] 2.6a Week: plan the week + weekly review
+- [x] 2.6b Projects (next step per project) + People (running agenda per person), inside the To-dos tab (top 3 for next week)
 - [x] 3 Sync across devices (Supabase, email code sign-in), offline mode, backup file + 7-day reminder + daily snapshots
 
 ## Supabase setup (one time)

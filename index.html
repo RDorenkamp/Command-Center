@@ -9,7 +9,7 @@
   <meta name="color-scheme" content="dark">
   <link rel="preload" href="assets/fonts/orbitron-var.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/rajdhani-500.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=20261215b">
 </head>
 <body>
   <!-- Top bar: name, live clock, night mode -->
@@ -54,13 +54,18 @@
   <div id="sheet-root"></div>
   <div id="tm-root"></div>
 
-  <script src="data.js"></script>
-  <script src="plan.js"></script>
-  <script src="sync.js"></script>
-  <script src="app.js"></script>
+  <script src="data.js?v=20261215b"></script>
+  <script src="plan.js?v=20261215b"></script>
+  <script src="sync.js?v=20261215b"></script>
+  <script src="app.js?v=20261215b"></script>
   <script>
     // Offline helper: keeps a copy of the app on this device
-    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("sw.js").catch(function () {});
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+      var hadSW = !!navigator.serviceWorker.controller, reloaded = false;
+      navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (r) { r.update(); }).catch(function () {});
+      // When a new version installs, reload once so every file matches
+      navigator.serviceWorker.addEventListener("controllerchange", function () { if (hadSW && !reloaded) { reloaded = true; location.reload(); } });
+    }
   </script>
 </body>
 </html>

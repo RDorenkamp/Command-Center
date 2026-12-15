@@ -45,3 +45,6 @@ create index items_server_at_idx on public.items (user_id, server_at);
 ```
 
 Then: Authentication → Email Templates → "Magic Link" and "Confirm signup": add `Your code: {{ .Token }}` to each.
+
+## Releasing an update
+Change the version string in **both** `sw.js` (`VERSION`) and `index.html` (every `?v=`) to the same new value. Devices then fetch the matching files and reload once on their own.

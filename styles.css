@@ -483,3 +483,38 @@ body.sheet-open{overflow:hidden}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .hero-over{color:var(--danger);font-weight:600}
+
+/* ---------- meetings (step 2.3) ---------- */
+.meet-list{list-style:none;margin:0;padding:0}
+.meet{border-bottom:1px solid var(--line)}
+.meet:last-child{border-bottom:0}
+.m-main{all:unset;cursor:pointer;display:flex;gap:12px;align-items:flex-start;width:100%;padding:10px 0;box-sizing:border-box}
+.m-main:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.m-when{flex:none;width:76px;white-space:nowrap;display:grid;font-family:var(--f-mono);font-variant-numeric:tabular-nums;border-right:1px solid var(--line);padding-right:8px}
+.m-when b{font-size:17px;font-weight:600;color:var(--accent)}
+.m-when small{font-size:10.5px;color:var(--muted);letter-spacing:.06em}
+.m-body{flex:1;min-width:0;display:block}
+.m-meta{display:block;color:var(--muted);font-size:14.5px;margin-top:2px;overflow-wrap:anywhere}
+.meet.past .t-title{color:var(--muted)}
+.meet.past .m-when b{color:var(--faint)}
+.meet.live{box-shadow:inset 2px 0 0 var(--good);padding-left:8px}
+.pill.live{background:rgba(61,255,168,.14);color:var(--good);font-weight:600}
+.m-next{padding:4px 0 14px;margin-bottom:6px;border-bottom:1px solid var(--line-strong)}
+.m-next-name,.linkish{all:unset;cursor:pointer;overflow-wrap:anywhere}
+.m-next-name{display:block;font-size:20px;font-weight:700;margin:6px 0 2px}
+.linkish:focus-visible,.m-next-name:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+button.meet-name{display:block}
+.m-agenda{margin-top:8px;font-size:14.5px;color:var(--text);opacity:.85}
+.meet-meta + .btn.block{margin-top:12px}
+.notes-in{font-family:var(--f-mono);font-size:15px;line-height:1.45}
+.hint{margin:-4px 0 0;font-size:13.5px;color:var(--muted)}
+.hint b{color:var(--accent);font-family:var(--f-mono);font-weight:600}
+.m-acts{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:rgba(var(--accent-rgb),.04)}
+.m-acts ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}
+.m-acts li{display:flex;gap:10px;justify-content:space-between;align-items:baseline;font-size:15px}
+.m-acts em{color:var(--warn);font-style:normal;font-size:13px}
+.m-act-s{flex:none;font-family:var(--f-mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--good)}
+.m-acts li.made .m-act-s{color:var(--muted)}
+.sheet-tools{display:flex;gap:8px;flex-wrap:wrap}
+button.meet-name.linkish{display:block;font-size:20px;font-weight:700;margin:6px 0 2px}
+.later .linkish{font-size:15px}

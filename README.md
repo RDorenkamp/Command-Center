@@ -9,7 +9,7 @@ A personal command center for work, training and Year 31 goals. It's a Progressi
 
 - [x] 2.1 Shell and look (sample data)
 - [x] 2.2 To-dos (saved on each device)
-- [ ] 2.3 Meetings
+- [x] 2.3 Meetings (agenda, notes, AI: lines become to-dos)
 - [ ] 2.4 Training
 - [ ] 2.5 Year 31 goals and health
 - [ ] 2.5b Stocks: live-ish holdings and watchlist (Finnhub)

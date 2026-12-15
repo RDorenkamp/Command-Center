@@ -35,11 +35,6 @@
 
   /* ---------- SAMPLE DATA (replaced by your real data later) ---------- */
   const sample = {
-    meetings: [
-      { title: "Field leadership sync", start: atToday(9, 30), mins: 45, where: "Teams", who: "6 attendees" },
-      { title: "Vendor demo: telematics", start: atToday(13, 0), mins: 60, where: "Conf room B", who: "4 attendees" },
-      { title: "1:1 with ops director", start: atToday(15, 30), mins: 30, where: "Office", who: "2 attendees" },
-    ],
     workout: {
       name: "Upper strength",
       meta: "Week 3 of 6 · about 50 min",
@@ -231,6 +226,7 @@
     const pastDue = allT.filter(isOverdue).length;
     const missedPlan = allT.filter((i) => isOpen(i) && !isOverdue(i) && i.planDay && i.planDay < t).length;
     const overdue = pastDue + missedPlan;
+    const todayMeets = meetings().filter((m) => m.date === t).sort(sortMeet);
     const overdueSub = !overdue ? "all clear" : pastDue && missedPlan ? `${pastDue} due · ${missedPlan} planned` : missedPlan ? "missed plan day" : "needs action";
     const hero = `<section class="panel core-hero span-all">
       <div class="core-wrap${brief.on ? " speaking" : ""}" role="button" tabindex="0" data-act="brief" aria-label="${brief.on ? "Stop the spoken briefing" : "Play a spoken briefing"}">
@@ -239,7 +235,7 @@
         <p class="core-cap" id="core-cap"${brief.on ? "" : " hidden"}>${captionHtml()}</p></div>
       <div class="core-body">
       <p class="hero-greet">${greet}.</p>
-      <p class="hero-sub">${!top.length ? "Pick your top 3 for today" : openTop ? openTop + " of your top 3 still open" : "Top 3 cleared. Nice work."} · ${dueToday} to-do${dueToday === 1 ? "" : "s"}${overdue ? ` · <span class="hero-over">${overdue} overdue</span>` : ""} · ${sample.meetings.length} meetings today</p>
+      <p class="hero-sub">${!top.length ? "Pick your top 3 for today" : openTop ? openTop + " of your top 3 still open" : "Top 3 cleared. Nice work."} · ${dueToday} to-do${dueToday === 1 ? "" : "s"}${overdue ? ` · <span class="hero-over">${overdue} overdue</span>` : ""} · ${todayMeets.length} meeting${todayMeets.length === 1 ? "" : "s"} today</p>
       ${top.length ? `<ol class="top3">${top.map((i, n) => `<li class="${isOpen(i) ? "" : "done"}">
         <span class="num">0${n + 1}</span><button class="txt" data-act="edit" data-id="${esc(i.id)}">${esc(i.title)}</button>
         <button class="check" data-act="toggle" data-id="${esc(i.id)}" aria-label="${isOpen(i) ? "Mark done" : "Mark not done"}: ${esc(i.title)}">${CHECK}</button></li>`).join("")}</ol>` : ""}
@@ -260,20 +256,20 @@
 
     const balance = panel("Life balance", "SAMPLE", radar(sample.balance));
 
-    const upcoming = sample.meetings.filter((m) => m.start.getTime() + m.mins * 6e4 > d.getTime());
+    const upcoming = todayMeets.filter((m) => mEnd(m) > d);
     const next = upcoming[0];
     let meetBody;
     if (next) {
-      const diff = Math.round((next.start - d) / 6e4);
-      const when = diff <= 0 ? "NOW" : diff < 60 ? "T−" + diff + " MIN" : "T−" + Math.floor(diff / 60) + "H " + pad(diff % 60) + "M";
-      meetBody = `<div class="meet-time">${when}</div>
-        <div class="meet-name">${esc(next.title)}</div>
-        <div class="meet-meta">${fmtTime(next.start)} · ${next.mins} min · ${esc(next.where)} · ${esc(next.who)}</div>
-        ${upcoming.length > 1 ? `<ul class="later">${upcoming.slice(1).map((m) => `<li><span class="t">${fmtTime(m.start)}</span><span>${esc(m.title)}</span></li>`).join("")}</ul>` : ""}`;
+      meetBody = `<div class="meet-time">${countdown(next, d)}</div>
+        <button class="meet-name linkish" data-act="medit" data-id="${esc(next.id)}">${esc(next.title)}</button>
+        <div class="meet-meta">${[mWhen(next), next.time ? (Number(next.mins) || 30) + " min" : "", next.where, whoList(next).length ? whoList(next).length + " attendee" + (whoList(next).length === 1 ? "" : "s") : ""].filter(Boolean).map(esc).join(" · ")}</div>
+        ${upcoming.length > 1 ? `<ul class="later">${upcoming.slice(1).map((m) => `<li><span class="t">${esc(mWhen(m))}</span><button class="linkish" data-act="medit" data-id="${esc(m.id)}">${esc(m.title)}</button></li>`).join("")}</ul>` : ""}`;
     } else {
-      meetBody = `<div class="meet-time">CLEAR</div><div class="meet-meta">No more meetings today.</div>`;
+      const later = meetings().filter((m) => m.date > t).sort(sortMeet)[0];
+      meetBody = `<div class="meet-time">CLEAR</div><div class="meet-meta">${todayMeets.length ? "No more meetings today." : "No meetings today."}${later ? ` Next: ${esc(dayLabel(later.date))}${later.time ? " " + esc(fmtTime(mStart(later))) : ""}, ${esc(later.title)}.` : ""}</div>
+        <button class="btn block" data-act="mnew">Add a meeting</button>`;
     }
-    const meeting = panel("Next meeting", "SAMPLE", meetBody);
+    const meeting = panel("Next meeting", todayMeets.length ? todayMeets.length + " TODAY" : "", meetBody);
 
     const wo = sample.workout;
     const workout = panel("Today's training", "SAMPLE",
@@ -482,6 +478,7 @@
   function drawSheet(first) {
     const st = sheetState, root = $("#sheet-root");
     if (!st) { root.innerHTML = ""; document.body.classList.remove("sheet-open"); return; }
+    if (st.kind === "meeting") return drawMeeting(first);
     const t = todayS();
     const nextMon = addDaysS(t, ((8 - parseYmd(t).getDay()) % 7) || 7);
     const dueOpts = [["", "None"], [t, "Today"], [addDaysS(t, 1), "Tomorrow"], [nextMon, "Next Mon"]];
@@ -503,6 +500,7 @@
           <label class="flabel col" for="sf-wait">Waiting on<input id="sf-wait" class="field" list="dl-people" placeholder="Nobody" value="${esc(st.waitingOn || "")}"></label>
         </div>
         <label class="flabel col" for="sf-notes">Notes<textarea id="sf-notes" class="field" rows="3" placeholder="Details, links, phone numbers…">${esc(st.notes || "")}</textarea></label>
+        ${st.meetingId && db.get(st.meetingId) ? `<button type="button" class="linkbtn" data-sact="open-meeting">Open the meeting it came from</button>` : ""}
         <datalist id="dl-projects">${projects().map((p) => `<option value="${esc(p)}">`).join("")}</datalist>
         <datalist id="dl-people">${people().map((p) => `<option value="${esc(p)}">`).join("")}</datalist>
         <div class="sheet-actions">
@@ -518,11 +516,15 @@
   function readSheetInputs() {
     const st = sheetState; if (!st) return;
     const g = (id) => { const el = $(id); return el ? el.value : ""; };
-    st.title = g("#sf-title"); st.project = g("#sf-project").trim(); st.waitingOn = g("#sf-wait").trim(); st.notes = g("#sf-notes");
+    if (st.kind === "meeting") {
+      st.title = g("#sf-title"); st.where = g("#sf-where").trim(); st.who = g("#sf-who").trim(); st.project = g("#sf-project").trim();
+      st.agenda = g("#sf-agenda"); st.notes = g("#sf-notes"); const tm = g("#sf-time"); st.time = /^\d{2}:\d{2}/.test(tm) ? tm.slice(0, 5) : null;
+    } else { st.title = g("#sf-title"); st.project = g("#sf-project").trim(); st.waitingOn = g("#sf-wait").trim(); st.notes = g("#sf-notes"); }
     document.querySelectorAll("#sheet-root [data-sfi]").forEach((el) => { st[el.dataset.sfi] = validDate(el.value); });
   }
   function closeSheet() { sheetState = null; drawSheet(); const f = $("#fab"); if (f && view !== "todos") f.focus(); }
   function saveSheet() {
+    if (sheetState.kind === "meeting") return saveMeeting();
     readSheetInputs();
     const st = sheetState, title = st.title.trim().replace(/\s+/g, " ");
     if (!title) { toast("Give it a title first."); $("#sf-title").focus(); return; }
@@ -542,6 +544,12 @@
     if (a) {
       const act = a.dataset.sact;
       if (act === "close") closeSheet();
+      else if (act === "open-meeting") openMeeting(sheetState.meetingId);
+      else if (act === "copy") { readSheetInputs(); copyText(meetingText(meetingFields(sheetState))).then((ok) => toast(ok ? "Copied. Paste it into Claude for a recap." : "Couldn't copy on this device.")); }
+      else if (act === "repeat") {
+        readSheetInputs(); const f = meetingFields(sheetState); f.date = addDaysS(f.date, 7); f.notes = ""; f.actions = {};
+        db.add(f); toast(`Added again for ${dayName(f.date)} ${fmtShort(f.date)}`);
+      }
       else if (act === "save") saveSheet();
       else if (act === "delete") {
         if (!sheetState.confirmDel) { readSheetInputs(); sheetState.confirmDel = true; drawSheet(); return; }
@@ -563,6 +571,7 @@
   $("#sheet-root").addEventListener("change", (e) => { if (e.target.dataset.sfi) syncDateBox(e.target); });
   $("#sheet-root").addEventListener("input", (e) => { if (e.target.dataset.sfi) syncDateBox(e.target); });
   $("#sheet-root").addEventListener("input", (e) => {
+    if (e.target.id === "sf-notes" && sheetState && sheetState.kind === "meeting") { readSheetInputs(); const box = $("#sf-actions"); if (box) box.innerHTML = actionsPreview(sheetState); }
     if (e.target.id === "sf-wait") { // label switches between Due and Follow up
       const had = !!sheetState.waitingOn; readSheetInputs();
       if (had !== !!sheetState.waitingOn) { const pos = e.target.selectionStart; drawSheet(); const el = $("#sf-wait"); el.focus(); el.setSelectionRange(pos, pos); }
@@ -574,6 +583,216 @@
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) saveSheet();
     if (e.key === "Enter" && e.target.id === "sf-title" && !e.shiftKey) { e.preventDefault(); saveSheet(); }
   });
+
+  /* =========================================================
+     MEETINGS (step 2.3)
+     ========================================================= */
+  let meetFilter = store.get("cc-meet-filter") || "today"; // today | upcoming | past
+  if (!["today", "upcoming", "past"].includes(meetFilter)) meetFilter = "today";
+  const meetings = () => db.all().filter((i) => i.kind === "meeting");
+  const mStart = (m) => { const d = parseYmd(m.date); if (m.time) { const [hh, mm] = m.time.split(":").map(Number); d.setHours(hh, mm, 0, 0); } return d; };
+  const mEnd = (m) => m.time ? new Date(mStart(m).getTime() + (Number(m.mins) || 30) * 6e4) : parseYmd(addDaysS(m.date, 1));
+  const sortMeet = (a, b) => (a.date + (a.time || "00:00")) < (b.date + (b.time || "00:00")) ? -1 : 1;
+  const mWhen = (m) => m.time ? fmtTime(mStart(m)) : "Any time";
+  const whoList = (m) => (m.who || "").split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+  const isLive = (m, d) => !!m.time && d >= mStart(m) && d < mEnd(m);
+  // "AI: do the thing"  → my to-do        "AI @Mike: send quote" or "AI (Mike): …" → waiting on Mike
+  const AI_RE = /^\s*(?:[-*•]\s*)?(?:\[\s?\]\s*)?AI(?:\s*\(([^)]*)\)|\s+@([^:]+))?\s*:\s*(.+?)\s*$/i;
+  function parseActions(notes) {
+    const out = [], seen = new Set();
+    for (const line of String(notes || "").split(/\r?\n/)) {
+      const m = line.match(AI_RE); if (!m) continue;
+      const text = m[3].trim(), key = text.toLowerCase().replace(/\s+/g, " ");
+      if (!text || seen.has(key)) continue;
+      seen.add(key); out.push({ text, who: (m[1] || m[2] || "").trim(), key });
+    }
+    return out;
+  }
+  function countdown(m, d) {
+    if (isLive(m, d)) return "NOW";
+    if (!m.time) return m.date === todayS() ? "TODAY" : dayName(m.date).toUpperCase();
+    const diff = Math.round((mStart(m) - d) / 6e4);
+    if (diff < 60) return "T−" + Math.max(diff, 0) + " MIN";
+    if (diff < 24 * 60) return "T−" + Math.floor(diff / 60) + "H " + pad(diff % 60) + "M";
+    return dayName(m.date).toUpperCase() + " " + fmtTime(mStart(m));
+  }
+  function dayLabel(s) {
+    const t = todayS();
+    if (s === t) return "Today"; if (s === addDaysS(t, 1)) return "Tomorrow"; if (s === addDaysS(t, -1)) return "Yesterday";
+    return dayName(s) + " · " + fmtShort(s);
+  }
+  function meetRow(m) {
+    const d = now(), past = mEnd(m) <= d, live = isLive(m, d), ppl = whoList(m), acts = parseActions(m.notes).length;
+    const meta = [m.where, ppl.length ? (ppl.length <= 3 ? ppl.join(", ") : ppl.slice(0, 2).join(", ") + " +" + (ppl.length - 2)) : ""].filter(Boolean).map(esc).join(" · ");
+    const tags = [
+      live ? '<span class="pill live">Now</span>' : "",
+      m.project ? `<span class="chip proj">${esc(m.project)}</span>` : "",
+      scope === "all" && m.area === "personal" ? '<span class="chip personal">Personal</span>' : "",
+      acts ? `<span class="pill plan">${acts} action${acts === 1 ? "" : "s"}</span>` : "",
+      past && !String(m.notes || "").trim() ? '<span class="pill wait">No notes</span>' : "",
+    ].filter(Boolean).join("");
+    return `<li class="meet${past ? " past" : ""}${live ? " live" : ""}">
+      <button class="m-main" data-act="medit" data-id="${esc(m.id)}">
+        <span class="m-when"><b>${m.time ? esc(fmtTime(mStart(m)).replace(/\s?[AP]M$/, "")) : "—"}</b><small>${m.time ? esc(fmtTime(mStart(m)).slice(-2)) + " · " + (Number(m.mins) || 30) + "m" : "any time"}</small></span>
+        <span class="m-body"><span class="t-title">${esc(m.title)}</span>${meta ? `<span class="m-meta">${meta}</span>` : ""}${tags ? `<span class="t-meta">${tags}</span>` : ""}</span>
+      </button></li>`;
+  }
+  function meetGroups(list) {
+    const days = [...new Set(list.map((m) => m.date))];
+    return days.map((day) => { const ms = list.filter((m) => m.date === day); return `<div class="tgroup"><h3 class="tg-label">${esc(dayLabel(day))} <span class="n">${ms.length}</span></h3><ul class="meet-list">${ms.map(meetRow).join("")}</ul></div>`; }).join("");
+  }
+  function renderMeetings() {
+    const t = todayS(), d = now();
+    const all = meetings().filter(inScope);
+    const today = all.filter((m) => m.date === t).sort(sortMeet);
+    const upcoming = all.filter((m) => m.date > t).sort(sortMeet);
+    const past = all.filter((m) => m.date < t).sort((a, b) => -sortMeet(a, b));
+    const counts = { today: today.length, upcoming: upcoming.length, past: past.length };
+    let body = "";
+    if (meetFilter === "today") {
+      const next = today.find((m) => mEnd(m) > d);
+      if (next) body += `<div class="m-next${isLive(next, d) ? " live" : ""}"><div class="meet-time">${countdown(next, d)}</div>
+        <button class="m-next-name" data-act="medit" data-id="${esc(next.id)}">${esc(next.title)}</button>
+        <div class="meet-meta">${[mWhen(next), next.time ? (Number(next.mins) || 30) + " min" : "", next.where, whoList(next).join(", ")].filter(Boolean).map(esc).join(" · ")}</div>
+        ${next.agenda ? `<div class="m-agenda">${esc(next.agenda.split(/\r?\n/).filter((x) => x.trim()).slice(0, 4).join(" · "))}</div>` : ""}</div>`;
+      body += today.length ? `<ul class="meet-list">${today.map(meetRow).join("")}</ul>` : "";
+    } else if (meetFilter === "upcoming") body = meetGroups(upcoming);
+    else body = meetGroups(past.slice(0, 80));
+    if (!body) body = `<div class="empty">${{ today: "No meetings today.", upcoming: "Nothing scheduled ahead.", past: "No past meetings yet." }[meetFilter]} <button class="linkbtn" data-act="mnew">Add a meeting</button></div>`;
+    const fchip = (id, label) => `<button type="button" class="fchip" data-act="mfilter" data-f="${id}" aria-pressed="${meetFilter === id}">${label}<span class="n">${counts[id]}</span></button>`;
+    return `<section class="panel todo-panel meet-panel">
+      <div class="p-head"><h2 class="p-title">Meetings</h2>${scopeSeg()}</div>
+      <form class="quick-add" id="mqa-form" autocomplete="off">
+        <label class="sr" for="mqa-text">New meeting</label>
+        <input id="mqa-text" class="field" placeholder="e.g. Ops sync tomorrow 2pm 30m" enterkeyhint="done">
+        <button class="btn primary" type="submit" aria-label="Add meeting">Add</button>
+      </form>
+      <div class="filters" role="group" aria-label="Show">${fchip("today", "Today")}${fchip("upcoming", "Upcoming")}${fchip("past", "Past")}</div>
+      ${body}
+    </section>`;
+  }
+  // Understands "Ops sync tomorrow 2pm 45m", "1:1 Mike fri 10:30", "Budget review 12/18 9am 1h"
+  function parseMeetingText(raw) {
+    let s = " " + raw.replace(/\s+/g, " ") + " ", date = null, time = null, mins = null;
+    const t = todayS();
+    const take = (re, fn) => { const m = s.match(re); if (m) { fn(m); s = s.replace(m[0], " "); } };
+    take(/\s(?:for\s)?(\d{1,3})\s?(?:m|min|mins|minutes)\s/i, (m) => { mins = +m[1]; });
+    take(/\s(?:for\s)?(\d(?:\.\d)?)\s?(?:h|hr|hrs|hour|hours)\s/i, (m) => { mins = Math.round(+m[1] * 60); });
+    take(/\s(?:at\s|@\s?)?(\d{1,2})(?::(\d{2}))?\s?(am|pm|a|p)\s/i, (m) => {
+      let h = +m[1] % 12; if (/p/i.test(m[3])) h += 12; time = pad(h) + ":" + (m[2] || "00"); });
+    if (!time) take(/\s(?:at\s|@\s?)?(\d{1,2}):(\d{2})\s/, (m) => { let h = +m[1]; if (h >= 1 && h <= 6) h += 12; time = pad(h) + ":" + m[2]; });
+    take(/\s(today)\s/i, () => { date = t; });
+    take(/\s(tomorrow|tmrw|tmr)\s/i, () => { date = addDaysS(t, 1); });
+    take(/\s(?:on\s|next\s)?(monday|mon|tuesday|tues|tue|wednesday|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|sunday|sun)\s/i, (m) => {
+      const want = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"].indexOf(m[1].slice(0, 3).toLowerCase());
+      date = addDaysS(t, (want - parseYmd(t).getDay() + 7) % 7); });
+    take(/\s(?:on\s)?(\d{1,2})\/(\d{1,2})\s/, (m) => {
+      const y = +t.slice(0, 4); let c = `${y}-${pad(+m[1])}-${pad(+m[2])}`;
+      if (validDate(c) && c < addDaysS(t, -60)) c = `${y + 1}-${pad(+m[1])}-${pad(+m[2])}`;
+      if (validDate(c)) date = c; });
+    const title = s.replace(/\s+/g, " ").trim().replace(/\s(?:at|on|@|for)$/i, "");
+    return { title, date, time, mins };
+  }
+  function quickAddMeeting(raw) {
+    if (!raw.trim()) return;
+    const p = parseMeetingText(raw);
+    if (!p.title) { toast("Give the meeting a name."); return; }
+    const date = p.date || (meetFilter === "upcoming" ? addDaysS(todayS(), 1) : todayS());
+    db.add({ kind: "meeting", title: p.title, date, time: p.time, mins: p.mins || 30, where: "", who: "", area: scope !== "all" ? scope : lastArea, project: "", agenda: "", notes: "", actions: {} });
+    toast(`Added: ${dayLabel(date)}${p.time ? " " + fmtTime(mStart({ date, time: p.time })) : ""}`);
+    if (date !== todayS() && meetFilter === "today") { meetFilter = date > todayS() ? "upcoming" : "past"; store.set("cc-meet-filter", meetFilter); render(); }
+  }
+  function nextSlot() {
+    const d = now(), m = d.getHours() * 60 + d.getMinutes(), up = Math.ceil((m + 1) / 30) * 30;
+    return up >= 21 * 60 ? "09:00" : pad(Math.floor(up / 60)) + ":" + pad(up % 60);
+  }
+  function openMeeting(id) {
+    const m = id ? db.get(id) : null;
+    sheetState = m ? Object.assign({ actions: {} }, m) : { kind: "meeting", id: null, title: "", date: meetFilter === "upcoming" ? addDaysS(todayS(), 1) : todayS(),
+      time: nextSlot(), mins: 30, where: "", who: "", area: scope !== "all" ? scope : lastArea, project: "", agenda: "", notes: "", actions: {} };
+    sheetState.kind = "meeting"; sheetState.confirmDel = false;
+    drawSheet(true);
+  }
+  function actionsPreview(st) {
+    const acts = parseActions(st.notes), have = st.actions || {};
+    if (!acts.length) return "";
+    return `<div class="m-acts"><div class="flabel">Action items · ${acts.length}</div><ul>${acts.map((a) => {
+      const made = have[a.key], td = made && db.get(made);
+      const state = !made ? "Becomes a to-do on save" : !td ? "To-do deleted" : isOpen(td) ? "In to-dos" : "Done";
+      return `<li class="${made ? "made" : "new"}"><span class="m-act-t">${esc(a.text)}${a.who ? `<em> · waiting on ${esc(a.who)}</em>` : ""}</span><span class="m-act-s">${state}</span></li>`;
+    }).join("")}</ul></div>`;
+  }
+  function drawMeeting(first) {
+    const st = sheetState, t = todayS();
+    const dateOpts = [[addDaysS(t, -1), "Yday"], [t, "Today"], [addDaysS(t, 1), "Tmrw"]].concat([2, 3, 4, 5, 6].map((n) => [addDaysS(t, n), dayName(addDaysS(t, n))]));
+    const lens = [15, 30, 45, 60, 90];
+    $("#sheet-root").innerHTML = `<div class="sheet-backdrop" data-sact="close"></div>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <div class="sheet-grip" aria-hidden="true"></div>
+        <div class="p-head"><h2 class="p-title" id="sheet-title">${st.id ? "Meeting" : "New meeting"}</h2><button type="button" class="icon-btn" data-sact="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <label class="sr" for="sf-title">Meeting name</label>
+        <textarea id="sf-title" class="field title-in" rows="1" placeholder="Meeting name">${esc(st.title)}</textarea>
+        <div class="frow"><span class="flabel">Area</span><div class="seg">${Object.keys(AREAS).map((a) => `<button type="button" data-sf="area" data-v="${a}" aria-pressed="${(st.area || "work") === a}">${AREAS[a]}</button>`).join("")}</div></div>
+        ${chipRow("date", "Date", dateOpts)}
+        <div class="frow"><span class="flabel">Start · length</span><div class="dchips">
+          <input type="time" id="sf-time" class="field small" value="${esc(st.time || "")}" aria-label="Start time">
+          ${lens.map((n) => `<button type="button" class="dchip" data-sf="mins" data-v="${n}" aria-pressed="${Number(st.mins) === n}">${n < 60 ? n + "m" : n / 60 + "h"}</button>`).join("")}</div></div>
+        <div class="frow two">
+          <label class="flabel col" for="sf-where">Where<input id="sf-where" class="field" placeholder="Teams, office…" value="${esc(st.where || "")}"></label>
+          <label class="flabel col" for="sf-project">Project<input id="sf-project" class="field" list="dl-projects" placeholder="None" value="${esc(st.project || "")}"></label>
+        </div>
+        <label class="flabel col" for="sf-who">Who<input id="sf-who" class="field" placeholder="Names, separated by commas" value="${esc(st.who || "")}"></label>
+        <label class="flabel col" for="sf-agenda">Agenda<textarea id="sf-agenda" class="field" rows="3" placeholder="Topics to cover, one per line">${esc(st.agenda || "")}</textarea></label>
+        <label class="flabel col" for="sf-notes">Notes<textarea id="sf-notes" class="field notes-in" rows="6" placeholder="What was said…&#10;AI: Send the revised quote&#10;AI @Mike: Confirm the crane date">${esc(st.notes || "")}</textarea></label>
+        <p class="hint">Start a line with <b>AI:</b> and it becomes a to-do when you save. <b>AI @Mike:</b> makes it a to-do waiting on Mike.</p>
+        <div id="sf-actions">${actionsPreview(st)}</div>
+        <datalist id="dl-projects">${projects().map((p) => `<option value="${esc(p)}">`).join("")}</datalist>
+        ${st.id ? `<div class="sheet-tools"><button type="button" class="btn" data-sact="copy">Copy for Claude</button><button type="button" class="btn" data-sact="repeat">Repeat next week</button></div>` : ""}
+        <div class="sheet-actions">
+          ${st.id ? `<button type="button" class="btn danger${st.confirmDel ? " armed" : ""}" data-sact="delete">${st.confirmDel ? "Tap again to delete" : "Delete"}</button>` : ""}
+          <span class="grow"></span>
+          <button type="button" class="btn" data-sact="close">Cancel</button>
+          <button type="button" class="btn primary" data-sact="save">${st.id ? "Save" : "Add"}</button>
+        </div>
+      </div>`;
+    document.body.classList.add("sheet-open");
+    if (first) { const ti = $("#sf-title"); if (!st.id) { ti.focus(); } }
+  }
+  function meetingFields(st) {
+    return { kind: "meeting", title: st.title.trim().replace(/\s+/g, " "), date: st.date || todayS(), time: st.time || null, mins: Number(st.mins) || 30,
+      where: st.where || "", who: st.who || "", area: st.area || "work", project: st.project || "", agenda: st.agenda || "", notes: st.notes || "" };
+  }
+  function saveMeeting() {
+    readSheetInputs();
+    const st = sheetState, fields = meetingFields(st);
+    if (!fields.title) { toast("Give the meeting a name."); $("#sf-title").focus(); return; }
+    lastArea = fields.area; store.set("cc-last-area", lastArea);
+    const id = st.id || db.add(Object.assign({ actions: {} }, fields)).id;
+    const actions = Object.assign({}, st.actions || {});
+    let made = 0;
+    for (const a of parseActions(fields.notes)) {
+      if (actions[a.key]) continue;
+      const td = db.add({ kind: "todo", title: a.text, status: "open", priority: "normal", area: fields.area, project: fields.project,
+        waitingOn: a.who, planDay: a.who ? null : todayS(), due: null, top3: null, meetingId: id,
+        notes: `From meeting: ${fields.title} (${fmtShort(fields.date)})` });
+      actions[a.key] = td.id; made++;
+    }
+    db.update(id, Object.assign(fields, { actions }));
+    closeSheet();
+    if (made) toast(`${st.id ? "Saved" : "Added"} · ${made} to-do${made === 1 ? "" : "s"} created`, "View", () => { todoFilter = "today"; location.hash = "#todos"; });
+    else toast(st.id ? "Saved" : "Added");
+  }
+  function meetingText(m) {
+    return [`Meeting: ${m.title}`, `When: ${dayName(m.date)} ${fmtShort(m.date)}${m.time ? ", " + fmtTime(mStart(m)) + " (" + m.mins + " min)" : ""}`,
+      m.where && `Where: ${m.where}`, m.who && `Attendees: ${m.who}`, m.project && `Project: ${m.project}`,
+      m.agenda && `\nAgenda:\n${m.agenda}`, m.notes && `\nNotes:\n${m.notes}`].filter(Boolean).join("\n");
+  }
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) {
+      const ta = document.createElement("textarea"); ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand("copy"); } catch (e2) {} ta.remove(); return ok;
+    }
+  }
 
   /* ---------- other sections: placeholders until their build step ---------- */
   const SOON = {
@@ -596,7 +815,7 @@
     });
     const a = document.activeElement, fid = a && a.id && $("#view").contains(a) ? a.id : null;
     let s0 = null, s1 = null; if (fid) { try { s0 = a.selectionStart; s1 = a.selectionEnd; } catch (e) {} }
-    $("#view").innerHTML = view === "home" ? renderHome() : view === "todos" ? renderTodos() : renderSoon(view);
+    $("#view").innerHTML = view === "home" ? renderHome() : view === "todos" ? renderTodos() : view === "meetings" ? renderMeetings() : renderSoon(view);
     if (fid) { const el = document.getElementById(fid); if (el) { el.focus({ preventScroll: true }); try { if (s0 != null) el.setSelectionRange(s0, s1); } catch (e) {} } }
     startCore();
   }
@@ -621,12 +840,16 @@
     else if (act === "scope") { scope = b.dataset.s; store.set("cc-scope", scope); render(); }
     else if (act === "new") openEditor(null);
     else if (act === "go-todos") location.hash = "#todos";
+    else if (act === "medit") openMeeting(id);
+    else if (act === "mnew") openMeeting(null);
+    else if (act === "mfilter") { meetFilter = b.dataset.f; store.set("cc-meet-filter", meetFilter); render(); }
     else if (act === "brief") { if (brief.on) stopBrief(); else startBrief(); }
   });
   $("#view").addEventListener("keydown", (e) => {
     if ((e.key === "Enter" || e.key === " ") && e.target.dataset && e.target.dataset.act === "brief") { e.preventDefault(); e.target.click(); }
   });
   $("#view").addEventListener("submit", (e) => {
+    if (e.target.id === "mqa-form") { e.preventDefault(); const inp = $("#mqa-text"); quickAddMeeting(inp.value); inp.value = ""; const n = $("#mqa-text"); if (n) n.focus(); return; }
     if (e.target.id !== "qa-form") return;
     e.preventDefault(); const inp = $("#qa-text"); quickAdd(inp.value); inp.value = ""; inp.focus();
   });
@@ -643,7 +866,7 @@
   $("#toast").addEventListener("click", (e) => {
     if (e.target.closest(".toast-btn") && toastFn) { const fn = toastFn; toastFn = null; fn(); $("#toast").hidden = true; }
   });
-  $("#fab").addEventListener("click", () => openEditor(null));
+  $("#fab").addEventListener("click", () => (view === "meetings" ? openMeeting(null) : openEditor(null)));
   db.onChange(() => render());
 
   /* ---------- themes (remembered on this device) ---------- */
@@ -689,6 +912,10 @@
       L.push(`Good evening. Here's your wrap-up for ${day}.`);
       L.push(done.length ? `You finished ${plural(done.length, "item")}: ${sayList(done.slice(0, 3).map((i) => clip(i.title)))}${done.length > 3 ? ", and more" : ""}.` : "Nothing was checked off today.");
       if (carry.length) L.push(`${plural(carry.length, "item")} ${carry.length === 1 ? "carries" : "carry"} over, starting with ${clip(carry.slice().sort(sortTodos)[0].title)}.`);
+      const noNotes = meetings().filter((m) => m.date === t && mEnd(m) <= d && !String(m.notes || "").trim());
+      if (noNotes.length) L.push(`${plural(noNotes.length, "meeting")} from today ${noNotes.length === 1 ? "has" : "have"} no notes yet: ${sayList(noNotes.slice(0, 3).map((m) => clip(m.title)))}.`);
+      const tm = meetings().filter((m) => m.date === tom).sort(sortMeet);
+      if (tm.length) L.push(`Tomorrow you have ${plural(tm.length, "meeting")}, starting with ${clip(tm[0].title)}${tm[0].time ? " at " + fmtTime(mStart(tm[0])) : ""}.`);
       L.push(next.length ? `Tomorrow you have ${plural(next.length, "item")} lined up: ${sayList(next.slice(0, 3).map((i) => clip(i.title)))}.` : "Nothing is planned for tomorrow yet. Pick your top three before you sign off.");
     } else {
       const top = top3Today(), topOpen = top.filter(isOpen);
@@ -702,11 +929,17 @@
       else L.push(`Your focus${topOpen.length === 1 ? " is" : "es are"}: ${sayList(topOpen.map((i) => clip(i.title)))}.`);
       if (over.length) L.push(`${plural(over.length, "item is", "items are")} overdue: ${sayList(over.slice(0, 3).map((i) => clip(i.title)))}${over.length > 3 ? ", and more" : ""}.`);
       if (missed.length) L.push(`${plural(missed.length, "item")} from an earlier day ${missed.length === 1 ? "is" : "are"} still not done: ${sayList(missed.slice(0, 3).map((i) => clip(i.title)))}.`);
+      const planned = open.filter((i) => isToday(i) && !isOverdue(i) && i.due !== t && !missed.includes(i) && i.top3 !== t);
+      if (planned.length) L.push(`Also on today's list: ${sayList(planned.slice(0, 3).map((i) => clip(i.title)))}${planned.length > 3 ? ", and more" : ""}.`);
       if (due.length) L.push(`Due today: ${sayList(due.slice(0, 3).map((i) => clip(i.title)))}${due.length > 3 ? ", and more" : ""}.`);
       if (wait.length) L.push(`You're waiting on ${sayList(wait.slice(0, 3).map((i) => i.waitingOn + " for " + clip(i.title)))}.`);
-      if (!over.length && !missed.length && !due.length) L.push("Nothing overdue and nothing due today.");
+      const ms = meetings().filter((m) => m.date === t && mEnd(m) > d).sort(sortMeet);
+      if (ms.length) { const m = ms[0], w = whoList(m);
+        L.push(`You have ${plural(ms.length, "meeting")} ${h < 12 ? "today" : "left today"}. ${isLive(m, d) ? "Happening now" : "Next up"}: ${clip(m.title)}${m.time && !isLive(m, d) ? " at " + fmtTime(mStart(m)) : ""}${w.length ? ", with " + sayList(w.slice(0, 3)) : ""}.`); }
+      else L.push(h < 12 ? "No meetings on the calendar today." : "No more meetings today.");
+      if (!over.length && !missed.length && !due.length) L.push(planned.length || topOpen.length ? "Nothing is overdue." : "Nothing overdue and nothing due today.");
     }
-    L.push("Meetings and training will join this briefing in a later update.");
+    L.push("Training and goals will join this briefing in a later update.");
     return L;
   }
   function pickVoice() {

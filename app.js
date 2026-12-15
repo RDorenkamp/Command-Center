@@ -292,10 +292,18 @@
       <div class="ro-k">${esc(m.k)}</div><div class="ro-v">${esc(m.v)}<small>${esc(m.unit)}</small></div>
       <div class="ro-d ${m.dir}">${esc(m.d)} <span style="color:var(--muted)">7d</span></div>${sparkline(m.series, ["var(--c2)", "var(--c3)", "var(--c4)"][i])}</div>`).join("")}</div>`);
 
+    const missed = (i) => isOpen(i) && !isOverdue(i) && i.planDay && i.planDay < t;
+    const dueNow = (i) => isOpen(i) && i.due === t && !i.waitingOn;
     const al = allT.filter(isOverdue).sort(sortTodos).map((i) => ({ i, type: "over" }))
+      .concat(allT.filter(missed).sort(sortTodos).map((i) => ({ i, type: "missed" })))
+      .concat(allT.filter(dueNow).sort(sortTodos).map((i) => ({ i, type: "today" })))
       .concat(allT.filter((i) => isOpen(i) && i.waitingOn && !isOverdue(i) && (!i.due || i.due <= addDaysS(t, 2))).sort(sortTodos).map((i) => ({ i, type: "wait" })));
+    const alMeta = (i, type) => type === "over" ? (i.waitingOn ? "Follow-up overdue since " : "Overdue since ") + fmtShort(i.due)
+      : type === "missed" ? "Planned for " + fmtShort(i.planDay) + ", not done"
+      : type === "today" ? "Due today" + (i.priority === "high" ? " · High" : "")
+      : i.due ? "Follow up " + (i.due === t ? "today" : fmtShort(i.due)) : "No follow-up date";
     const alerts = panel("Alerts", al.length ? `${al.length} ACTIVE` : "ALL CLEAR", al.length ? `<ul class="alerts">${al.slice(0, 6).map(({ i, type }) =>
-      `<li class="${type}"><span class="dot" aria-hidden="true"></span><button class="a-txt" data-act="edit" data-id="${esc(i.id)}">${esc(type === "wait" ? "Waiting on " + i.waitingOn + ": " + i.title : i.title)}<span class="a-meta">${type === "over" ? "Overdue since " + fmtShort(i.due) : i.due ? "Follow up " + (i.due === t ? "today" : fmtShort(i.due)) : "No follow-up date"}${i.area === "personal" ? " · Personal" : ""}</span></button></li>`).join("")}</ul>${al.length > 6 ? `<a class="p-link" href="#todos">+${al.length - 6} more</a>` : ""}` : `<div class="empty">Nothing overdue and nobody to chase.</div>`);
+      `<li class="${type === "over" ? "over" : "wait"}"><span class="dot" aria-hidden="true"></span><button class="a-txt" data-act="edit" data-id="${esc(i.id)}">${esc(i.waitingOn ? "Waiting on " + i.waitingOn + ": " + i.title : i.title)}<span class="a-meta">${alMeta(i, type)}${i.area === "personal" ? " · Personal" : ""}</span></button></li>`).join("")}</ul>${al.length > 6 ? `<a class="p-link" href="#todos">+${al.length - 6} more</a>` : ""}` : `<div class="empty">Nothing overdue, nothing due today, nobody to chase.</div>`);
 
     const bk = sample.lastBackupDays;
     const system = panel("System", "", `<div class="sys">
@@ -505,6 +513,7 @@
     const st = sheetState; if (!st) return;
     const g = (id) => { const el = $(id); return el ? el.value : ""; };
     st.title = g("#sf-title"); st.project = g("#sf-project").trim(); st.waitingOn = g("#sf-wait").trim(); st.notes = g("#sf-notes");
+    document.querySelectorAll("#sheet-root [data-sfi]").forEach((el) => { st[el.dataset.sfi] = validDate(el.value); });
   }
   function closeSheet() { sheetState = null; drawSheet(); const f = $("#fab"); if (f && view !== "todos") f.focus(); }
   function saveSheet() {
@@ -538,10 +547,15 @@
     const f = e.target.closest("[data-sf]");
     if (f) { readSheetInputs(); sheetState[f.dataset.sf] = f.dataset.v || null; sheetState.confirmDel = false; drawSheet(); }
   });
-  $("#sheet-root").addEventListener("change", (e) => {
-    const f = e.target.dataset.sfi;
-    if (f) { readSheetInputs(); sheetState[f] = e.target.value || null; drawSheet(); }
-  });
+  // Date boxes: update quietly (no redraw), so typing a date is never interrupted
+  const validDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v) && v >= "2000-01-01" && v <= "2100-12-31" ? v : null);
+  function syncDateBox(el) {
+    const f = el.dataset.sfi, v = validDate(el.value);
+    sheetState[f] = v;
+    document.querySelectorAll(`#sheet-root .dchip[data-sf="${f}"]`).forEach((c) => c.setAttribute("aria-pressed", String((c.dataset.v || null) === v)));
+  }
+  $("#sheet-root").addEventListener("change", (e) => { if (e.target.dataset.sfi) syncDateBox(e.target); });
+  $("#sheet-root").addEventListener("input", (e) => { if (e.target.dataset.sfi) syncDateBox(e.target); });
   $("#sheet-root").addEventListener("input", (e) => {
     if (e.target.id === "sf-wait") { // label switches between Due and Follow up
       const had = !!sheetState.waitingOn; readSheetInputs();

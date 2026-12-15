@@ -211,6 +211,7 @@
     const todayMeets = meetings().filter((m) => m.date === t).sort(sortMeet);
     const overdueSub = !overdue ? "all clear" : pastDue && missedPlan ? `${pastDue} due · ${missedPlan} planned` : missedPlan ? "missed plan day" : "needs action";
     const hero = `<section class="panel core-hero span-all">
+      <button type="button" class="core-voice-btn" data-act="voice" aria-label="Change CORE's voice">VOICE</button>
       <div class="core-wrap${brief.on ? " speaking" : ""}" role="button" tabindex="0" data-act="brief" aria-label="${brief.on ? "Stop the spoken briefing" : "Play a spoken briefing"}">
         <div class="core-stage"><canvas id="core" aria-hidden="true"></canvas>
         <div class="core-label"><div class="core-name">CORE</div><div class="core-sub" id="core-sub">${coreSubText()}</div></div></div>
@@ -459,6 +460,7 @@
     if (!st) { root.innerHTML = ""; document.body.classList.remove("sheet-open"); return; }
     if (st.kind === "meeting") return drawMeeting(first);
     if (st.kind === "sync") return drawSync(first);
+    if (st.kind === "voice") return drawVoice();
     const t = todayS();
     const nextMon = addDaysS(t, ((8 - parseYmd(t).getDay()) % 7) || 7);
     const dueOpts = [["", "None"], [t, "Today"], [addDaysS(t, 1), "Tomorrow"], [nextMon, "Next Mon"]];
@@ -524,6 +526,7 @@
     if (a) {
       const act = a.dataset.sact;
       if (act.indexOf("sy-") === 0) { syncAct(act, a); return; }
+      if (act.indexOf("vo-") === 0) { voiceAct(act, a); return; }
       if (act === "close") closeSheet();
       else if (act === "open-meeting") openMeeting(sheetState.meetingId);
       else if (act === "copy") { readSheetInputs(); copyText(meetingText(meetingFields(sheetState))).then((ok) => toast(ok ? "Copied. Paste it into Claude for a recap." : "Couldn't copy on this device.")); }
@@ -994,7 +997,7 @@
   }
   function say(text) {
     if (!synth || brief.on) return;
-    try { const u = new SpeechSynthesisUtterance(text); const v = pickVoice(); if (v) u.voice = v; u.lang = "en-US"; synth.speak(u); } catch (e) {}
+    try { const u = new SpeechSynthesisUtterance(text); const v = pickVoice(); if (v) u.voice = v; u.lang = v ? v.lang : "en-US"; u.rate = voicePref().rate; u.pitch = voicePref().pitch; synth.speak(u); } catch (e) {}
   }
   const tmPages = (P) => (P.warm ? ["warm"] : []).concat(P.ex.map((x) => x.id), ["finish"]);
   function openTM(d) {
@@ -1475,6 +1478,38 @@
     const el = $("#sys-body"); if (el) el.outerHTML = systemBody(backupInfo());
     if (sheetState && sheetState.kind === "sync") drawSheet();
   }
+  function openVoice() { sheetState = { kind: "voice" }; drawSheet(true); }
+  function drawVoice() {
+    const p = voicePref(), vs = englishVoices(), cur = pickVoice(), tier = (v) => /premium/i.test(v.name) ? "PREMIUM" : /enhanced|natural|neural/i.test(v.name) ? "ENHANCED" : "";
+    const chips = (key, opts, val) => opts.map(([v, l]) => `<button type="button" class="dchip" data-sact="vo-set" data-k="${key}" data-v="${v}" aria-pressed="${Math.abs(val - v) < 0.001}">${l}</button>`).join("");
+    $("#sheet-root").innerHTML = `<div class="sheet-backdrop" data-sact="close"></div>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <div class="sheet-grip" aria-hidden="true"></div>
+        <div class="p-head"><h2 class="p-title" id="sheet-title">CORE voice</h2><button type="button" class="icon-btn" data-sact="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <p class="sy-d">These are the voices on this device. Your choice is saved on this device only, since each device has its own voices.</p>
+        <div class="frow"><span class="flabel">Speed</span><div class="dchips">${chips("rate", [[0.85, "Slower"], [0.95, "Calm"], [1, "Normal"], [1.1, "Brisk"], [1.2, "Fast"]], p.rate)}</div></div>
+        <div class="frow"><span class="flabel">Pitch</span><div class="dchips">${chips("pitch", [[0.8, "Deep"], [0.9, "Lower"], [1, "Normal"], [1.1, "Higher"]], p.pitch)}</div></div>
+        ${vs.length ? `<ul class="vo-list">${vs.map((v) => `<li><button type="button" class="vo-pick" data-sact="vo-pick" data-name="${esc(v.name)}" aria-pressed="${!!cur && cur.name === v.name}"><span class="vo-n">${esc(v.name)}</span><span class="vo-m">${esc(v.lang)}${tier(v) ? " · " + tier(v) : ""}</span></button><button type="button" class="btn vo-play" data-sact="vo-play" data-name="${esc(v.name)}" aria-label="Preview ${esc(v.name)}">Play</button></li>`).join("")}</ul>`
+          : `<div class="empty">No voices found yet. Close this and open it again in a few seconds.</div>`}
+        <p class="hint">Want a better voice? iPhone/iPad: Settings → Accessibility → Spoken Content → Voices → English, and download an <b>Enhanced</b> or <b>Premium</b> voice. Then reopen this list.</p>
+        <div class="sheet-actions"><button type="button" class="btn" data-sact="vo-auto">Pick automatically</button><span class="grow"></span><button type="button" class="btn primary" data-sact="close">Done</button></div>
+      </div>`;
+    document.body.classList.add("sheet-open");
+  }
+  function voicePreview(name) {
+    if (!synth) return;
+    synth.cancel();
+    const u = new SpeechSynthesisUtterance("Good morning. Systems are online. Here's your briefing.");
+    const v = synth.getVoices().find((x) => x.name === name) || pickVoice();
+    if (v) { u.voice = v; u.lang = v.lang; }
+    const p = voicePref(); u.rate = p.rate; u.pitch = p.pitch; synth.speak(u);
+  }
+  function voiceAct(act, el) {
+    if (act === "vo-pick") { store.set("cc-voice", el.dataset.name); drawSheet(); voicePreview(el.dataset.name); }
+    else if (act === "vo-play") voicePreview(el.dataset.name);
+    else if (act === "vo-set") { store.set(el.dataset.k === "rate" ? "cc-voice-rate" : "cc-voice-pitch", el.dataset.v); drawSheet(); voicePreview((pickVoice() || {}).name); }
+    else if (act === "vo-auto") { try { localStorage.removeItem("cc-voice"); } catch (e) {} drawSheet(); toast("CORE will pick the best voice automatically"); }
+  }
   function openSync() { sheetState = { kind: "sync" }; drawSheet(true); }
   function drawSync(first) {
     const st = sheetState, s = sync.status(), L = syncLabel(s), bi = backupInfo(), snaps = db.snapshots().slice().reverse();
@@ -1636,6 +1671,7 @@
     else if (act === "mfilter") { meetFilter = b.dataset.f; store.set("cc-meet-filter", meetFilter); render(); }
     else if (act === "brief") { if (brief.on) stopBrief(); else startBrief(); }
     else if (act === "sync") openSync();
+    else if (act === "voice") openVoice();
   });
   $("#view").addEventListener("keydown", (e) => {
     if ((e.key === "Enter" || e.key === " ") && e.target.dataset && (e.target.dataset.act === "brief" || e.target.dataset.act === "g-open") && e.target.tagName !== "BUTTON") { e.preventDefault(); e.target.click(); }
@@ -1696,7 +1732,7 @@
   const synth = window.speechSynthesis || null;
   let brief = { on: false, speaking: false, text: "", upto: 0, token: 0 };
   let syllTimer = 0;
-  if (synth) { synth.getVoices(); if ("onvoiceschanged" in synth) synth.onvoiceschanged = () => synth.getVoices(); }
+  if (synth) { synth.getVoices(); if ("onvoiceschanged" in synth) synth.onvoiceschanged = () => { synth.getVoices(); if (sheetState && sheetState.kind === "voice") drawSheet(); }; }
   const clip = (t) => { t = String(t || "").trim().replace(/\s+/g, " "); return t.length > 70 ? t.slice(0, 67).replace(/\s\S*$/, "") + "…" : t; };
   const sayList = (arr) => arr.length < 2 ? arr.join("") : arr.slice(0, -1).join(", ") + " and " + arr[arr.length - 1];
   const plural = (n, one, many) => n === 1 ? "1 " + one : n + " " + (many || one + "s");
@@ -1753,7 +1789,14 @@
     L.push("That's your briefing.");
     return L;
   }
+  /* Voice settings are saved per device, because each device has its own voices */
+  const voicePref = () => ({ name: store.get("cc-voice") || "", rate: Number(store.get("cc-voice-rate")) || 1, pitch: Number(store.get("cc-voice-pitch")) || 1 });
+  const vq = (v) => /premium/i.test(v.name) ? 2 : /enhanced|natural|neural/i.test(v.name) ? 1 : 0;
+  const englishVoices = () => (synth ? synth.getVoices() : []).filter((v) => /^en/i.test(v.lang))
+    .sort((a, b) => (/^en[-_]US/i.test(b.lang) - /^en[-_]US/i.test(a.lang)) || (vq(b) - vq(a)) || a.name.localeCompare(b.name));
   function pickVoice() {
+    const want = voicePref().name;
+    if (want) { const v = synth.getVoices().find((x) => x.name === want); if (v) return v; }
     const vs = synth.getVoices().filter((v) => /^en[-_]US/i.test(v.lang));
     return vs.find((v) => /premium|enhanced|natural|neural/i.test(v.name)) || vs.find((v) => v.localService && v.default) || vs.find((v) => v.default) || vs[0] || null;
   }
@@ -1776,7 +1819,7 @@
     lines.forEach((text, n) => {
       const u = new SpeechSynthesisUtterance(text);
       if (voice) u.voice = voice;
-      u.lang = "en-US"; u.rate = 1; u.pitch = 1;
+      u.lang = voice ? voice.lang : "en-US"; u.rate = voicePref().rate; u.pitch = voicePref().pitch;
       u.onstart = () => { if (brief.token !== token) return; brief.speaking = true; brief.text = text; brief.upto = 0; paintCaption(); };
       u.onboundary = (e) => {
         if (brief.token !== token || (e.name && e.name !== "word")) return;

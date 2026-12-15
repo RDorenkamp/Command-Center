@@ -787,3 +787,15 @@ button.sys-item:focus-visible{outline:2px solid var(--accent);outline-offset:2px
 .sy-state{white-space:nowrap;flex:none}
 /* Home masonry (set by packGrid on 2-3 column screens) */
 .grid.masonry{grid-auto-rows:4px;row-gap:0;grid-auto-flow:row dense}
+/* CORE voice picker */
+.core-voice-btn{all:unset;position:absolute;top:12px;left:12px;z-index:2;cursor:pointer;font-family:var(--f-mono);font-size:11px;letter-spacing:.16em;color:var(--muted);padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:rgba(var(--accent-rgb),.04)}
+.core-voice-btn:hover{color:var(--accent);border-color:var(--line-strong)}
+.core-voice-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vo-list{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px;max-height:42vh;overflow:auto}
+.vo-list li{display:flex;gap:8px;align-items:stretch}
+.vo-pick{all:unset;box-sizing:border-box;flex:1;min-width:0;cursor:pointer;padding:9px 12px;border:1px solid var(--line);border-radius:10px}
+.vo-pick[aria-pressed="true"]{border-color:var(--accent);background:rgba(var(--accent-rgb),.1);box-shadow:0 0 0 1px var(--accent) inset}
+.vo-pick:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vo-n{display:block;font-size:16px;font-weight:600;overflow-wrap:anywhere}
+.vo-m{display:block;font-family:var(--f-mono);font-size:11.5px;color:var(--muted);letter-spacing:.06em}
+.vo-play{min-height:auto;padding:0 14px}

@@ -302,7 +302,7 @@
         `<li><button type="button" class="linkish" data-act="proj-open" data-name="${esc(p.name)}"><b>${esc(p.name)}</b><span class="${n ? "" : "bad"}">${n ? "Next: " + esc(n.title) : "No next step. Add one."}</span></button></li>`).join("")}</ul>${rows.length > 6 ? `<button type="button" class="p-link linkbtn" data-act="td-mode" data-m="projects">All ${rows.length} projects</button>` : ""}`);
     })();
     // Order follows the day: act now → do today → how I'm trending → the world → extras
-    return `<div class="grid home-grid">${hero}${kpis}${alerts}${meeting}${topPanel(mondayOfS(t))}${goals}${workout}${projPanel}${goalsBarsPanel(t)}${balance}${health}${chart}${renderMarkets()}</div>`;
+    return `<div class="grid home-grid">${hero}${kpis}${alerts}${meeting}${topPanel(mondayOfS(t))}${projPanel}${workout}${goals}${goalsBarsPanel(t)}${balance}${health}${chart}${renderMarkets()}</div>`;
   }
 
 

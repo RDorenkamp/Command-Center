@@ -12,4 +12,5 @@ A personal command center for work, training and Year 31 goals. It's a Progressi
 - [ ] 2.3 Meetings
 - [ ] 2.4 Training
 - [ ] 2.5 Year 31 goals and health
+- [ ] 2.5b Stocks: live-ish holdings and watchlist (Finnhub)
 - [ ] 2.6 Home dashboard on real data

@@ -63,6 +63,18 @@
       { k: "Steps", v: "8.4", unit: "k", d: "−0.9", dir: "down", series: [9.8, 10.2, 7.5, 9.1, 8.8, 9.3, 8.4] },
     ],
     lastBackupDays: 9,
+    // Markets (SAMPLE): holdings you own + a watchlist
+    holdings: [
+      { sym: "AAPL", name: "Apple", shares: 40, cost: 168.2, price: 231.45, prev: 229.1 },
+      { sym: "MSFT", name: "Microsoft", shares: 25, cost: 330.5, price: 452.3, prev: 448.9 },
+      { sym: "NVDA", name: "NVIDIA", shares: 30, cost: 92.4, price: 138.75, prev: 141.2 },
+      { sym: "CAT", name: "Caterpillar", shares: 12, cost: 285.0, price: 372.6, prev: 368.15 },
+      { sym: "DE", name: "Deere & Co.", shares: 8, cost: 380.0, price: 431.2, prev: 433.0 },
+    ],
+    watchlist: [
+      { sym: "TSLA", price: 248.5, prev: 243.1 }, { sym: "AMZN", price: 198.3, prev: 199.0 },
+      { sym: "URI", price: 712.4, prev: 705.9 }, { sym: "VMC", price: 268.1, prev: 266.0 },
+    ],
     // Year 31 life areas, 0-100 (sample) and where you want to be
     balance: [
       { k: "WORK", v: 78, t: 80 }, { k: "FITNESS", v: 72, t: 85 }, { k: "HEALTH", v: 64, t: 80 },
@@ -130,6 +142,77 @@
     return `<section class="panel ${cls || ""}"><div class="p-head"><h2 class="p-title">${esc(title)}</h2>${tag ? `<span class="p-tag">${tag}</span>` : ""}</div>${body}</section>`;
   }
 
+
+  /* ---------- MARKETS (sample until the stocks step) ---------- */
+  const money = (n, dec) => (n < 0 ? "−$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: dec == null ? 2 : dec, maximumFractionDigits: dec == null ? 2 : dec });
+  const signed = (n, dec) => (n >= 0 ? "+" : "−") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: dec == null ? 2 : dec, maximumFractionDigits: dec == null ? 2 : dec });
+  function marketStatus() {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit", hour12: false }).formatToParts(now());
+    const get = (t) => (parts.find((x) => x.type === t) || {}).value;
+    const wd = get("weekday"), mins = (+get("hour") % 24) * 60 + +get("minute");
+    const open = !["Sat", "Sun"].includes(wd) && mins >= 570 && mins < 960;
+    const et = now().toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
+    return { open, label: (open ? "MARKET OPEN" : "MARKET CLOSED") + " · " + et + " ET" };
+  }
+  // a smooth, repeatable fake intraday path between two prices
+  function fakePath(seed, from, to, n) {
+    const out = []; let x = seed * 9301 + 49297;
+    for (let i = 0; i < n; i++) {
+      x = (x * 9301 + 49297) % 233280; const r = x / 233280 - 0.5;
+      const base = from + (to - from) * (i / (n - 1));
+      out.push(base + r * Math.abs(to - from) * 0.45 + Math.sin(i / 6 + seed) * Math.abs(to - from) * 0.4);
+    }
+    out[0] = from; out[n - 1] = to; return out;
+  }
+  function areaChart(series, prev, up) {
+    const W = 600, H = 150, lo = Math.min(prev, ...series), hi = Math.max(prev, ...series), span = hi - lo || 1;
+    const X = (i) => (i / (series.length - 1)) * W, Y = (v) => 8 + (1 - (v - lo) / span) * (H - 16);
+    const line = series.map((v, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(v).toFixed(1)).join("");
+    const col = up ? "var(--good)" : "var(--danger)";
+    return `<svg class="mk-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Portfolio value today, ${up ? "up" : "down"} from yesterday's close">
+      <defs><linearGradient id="mkGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".35"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
+      <line x1="0" x2="${W}" y1="${Y(prev).toFixed(1)}" y2="${Y(prev).toFixed(1)}" class="mk-prev"/>
+      <path d="${line}L${W} ${H}L0 ${H}Z" fill="url(#mkGrad)"/><path d="${line}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke" style="filter:drop-shadow(0 0 4px ${col})"/></svg>`;
+  }
+  function renderMarkets() {
+    const H = sample.holdings, st = marketStatus();
+    const value = H.reduce((a, h) => a + h.shares * h.price, 0), prevV = H.reduce((a, h) => a + h.shares * h.prev, 0);
+    const costV = H.reduce((a, h) => a + h.shares * h.cost, 0), day = value - prevV, gain = value - costV;
+    const series = fakePath(7, prevV, value, 78), up = day >= 0;
+    const colors = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)"];
+    const rows = H.slice().sort((a, b) => b.shares * b.price - a.shares * a.price);
+    const alloc = rows.map((h, i) => ({ h, pct: (h.shares * h.price) / value * 100, c: colors[i % colors.length] }));
+    const cls = (n) => (n >= 0 ? "pos" : "neg");
+    return panel("Markets", `SAMPLE · <span class="mk-status ${st.open ? "open" : ""}">${st.label}</span>`, `
+      <div class="mk-grid">
+        <div class="mk-left">
+          <div class="mk-k">Portfolio value</div>
+          <div class="mk-value">${money(value)}</div>
+          <div class="mk-day ${cls(day)}">${signed(day)} (${signed(day / prevV * 100)}%) <span>today</span></div>
+          <div class="mk-total">Total gain <b class="${cls(gain)}">${signed(gain, 0)}</b> <span class="${cls(gain)}">${signed(gain / costV * 100, 1)}%</span></div>
+          ${areaChart(series, prevV, up)}
+          <div class="mk-axis"><span>9:30</span><span>12:00</span><span>4:00 PM</span></div>
+          <div class="mk-alloc" role="img" aria-label="Allocation: ${alloc.map((a) => a.h.sym + " " + a.pct.toFixed(0) + "%").join(", ")}">${alloc.map((a) => `<i style="width:${a.pct.toFixed(2)}%;background:${a.c}"></i>`).join("")}</div>
+          <div class="mk-legend">${alloc.map((a) => `<span><i style="background:${a.c}"></i>${a.h.sym} ${a.pct.toFixed(0)}%</span>`).join("")}</div>
+        </div>
+        <div class="mk-right">
+          <ul class="mk-rows">${rows.map((h) => {
+            const d = h.price - h.prev, dp = d / h.prev * 100, g = (h.price - h.cost) * h.shares;
+            return `<li><div class="mk-sym"><b>${esc(h.sym)}</b><span>${h.shares} sh · ${esc(h.name)}</span></div>
+              ${sparkline(fakePath(h.sym.charCodeAt(0) + h.sym.length, h.prev, h.price, 30), d >= 0 ? "var(--good)" : "var(--danger)")}
+              <div class="mk-px"><b>${money(h.price)}</b><span class="${cls(d)}">${signed(dp)}%</span></div>
+              <div class="mk-gain ${cls(g)}">${signed(g, 0)}</div></li>`;
+          }).join("")}</ul>
+          <div class="mk-k" style="margin-top:12px">Watchlist</div>
+          <div class="mk-watch">${sample.watchlist.map((w) => { const dp = (w.price - w.prev) / w.prev * 100; return `<div class="mk-w"><b>${esc(w.sym)}</b><span>${money(w.price)}</span><span class="${cls(dp)}">${signed(dp)}%</span></div>`; }).join("")}</div>
+        </div>
+      </div>`, "span-all markets");
+  }
+  function portfolioDay() {
+    const H = sample.holdings, v = H.reduce((a, h) => a + h.shares * h.price, 0), p0 = H.reduce((a, h) => a + h.shares * h.prev, 0);
+    return { v, d: v - p0, dp: (v - p0) / p0 * 100 };
+  }
+
   /* ---------- HOME ---------- */
   function renderHome() {
     const d = now(), h = d.getHours();
@@ -150,7 +233,7 @@
         <div class="core-label"><div class="core-name">CORE</div><div class="core-sub">${esc(d.toLocaleDateString("en-US", { weekday: "long" }))} briefing · ready</div></div></div>
       <div class="core-body">
       <p class="hero-greet">${greet}.</p>
-      <p class="hero-sub">${!top.length ? "Pick your top 3 for today" : openTop ? openTop + " of your top 3 still open" : "Top 3 cleared. Nice work."} · ${dueToday} to-do${dueToday === 1 ? "" : "s"} on today</p>
+      <p class="hero-sub">${!top.length ? "Pick your top 3 for today" : openTop ? openTop + " of your top 3 still open" : "Top 3 cleared. Nice work."} · ${dueToday} to-do${dueToday === 1 ? "" : "s"} · ${sample.meetings.length} meetings today</p>
       ${top.length ? `<ol class="top3">${top.map((i, n) => `<li class="${isOpen(i) ? "" : "done"}">
         <span class="num">0${n + 1}</span><button class="txt" data-act="edit" data-id="${esc(i.id)}">${esc(i.title)}</button>
         <button class="check" data-act="toggle" data-id="${esc(i.id)}" aria-label="${isOpen(i) ? "Mark done" : "Mark not done"}: ${esc(i.title)}">${CHECK}</button></li>`).join("")}</ol>` : ""}
@@ -162,7 +245,7 @@
     const kpi = (k, v, unit, sub, color) => `<div class="kpi" style="--kc:${color}"><div class="kpi-k">${k}</div><div class="kpi-v">${v}${unit ? `<small>${unit}</small>` : ""}</div><div class="kpi-d">${sub}</div></div>`;
     const kpis = `<section class="kpis span-all" aria-label="Key numbers">
       ${kpi("To-dos", doneToday, "/" + (doneToday + dueToday), "done today", "var(--c1)")}
-      ${kpi("Meetings", sample.meetings.length, "", "on today", "var(--c2)")}
+      ${(() => { const pd = portfolioDay(); return kpi("Portfolio", (pd.dp >= 0 ? "+" : "−") + Math.abs(pd.dp).toFixed(2), "%", money(pd.v, 0) + " · today", pd.dp >= 0 ? "var(--good)" : "var(--danger)"); })()}
       ${kpi("Overdue", overdue, "", overdue ? "needs action" : "all clear", overdue ? "var(--danger)" : "var(--c3)")}
       ${kpi("Training", sample.trainingWeek.done, "/" + sample.trainingWeek.planned, "this week", "var(--c3)")}
       ${kpi("Year 31", avgGoal, "%", "overall", "var(--c5)")}
@@ -220,7 +303,7 @@
       <div class="sys-item"><div class="ro-k">Last backup</div><div class="ro-v ${bk > 7 ? "warn" : "ok"}">${bk} days ago</div><div class="ro-d" style="color:var(--muted)">${bk > 7 ? "Reminder will show" : "All good"}</div></div>
     </div>`);
 
-    return `<div class="grid">${hero}${kpis}${meeting}${workout}${goals}${balance}${chart}${health}${alerts}${system}</div>`;
+    return `<div class="grid">${hero}${kpis}${meeting}${workout}${goals}${balance}${renderMarkets()}${chart}${health}${alerts}${system}</div>`;
   }
 
 

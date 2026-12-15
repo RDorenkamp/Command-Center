@@ -1,1 +1,15 @@
-# Command-Center
+# Command Center
+
+A personal command center for work, training and Year 31 goals. It's a Progressive Web App: install it from Safari (iPhone and iPad) or Chrome/Edge (computer).
+
+- Plain HTML, CSS and JavaScript. No build step.
+- Hosted on GitHub Pages from the `main` branch.
+
+## Build status
+
+- [x] 2.1 Shell and look (sample data)
+- [ ] 2.2 To-dos
+- [ ] 2.3 Meetings
+- [ ] 2.4 Training
+- [ ] 2.5 Year 31 goals and health
+- [ ] 2.6 Home dashboard on real data

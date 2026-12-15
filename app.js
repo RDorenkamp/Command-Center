@@ -229,8 +229,10 @@
     const avgGoal = Math.round(sample.goals.reduce((a, g) => a + g.pct, 0) / sample.goals.length);
     const overdue = allT.filter(isOverdue).length;
     const hero = `<section class="panel core-hero span-all">
-      <div class="core-wrap"><canvas id="core" aria-hidden="true"></canvas>
-        <div class="core-label"><div class="core-name">CORE</div><div class="core-sub">${esc(d.toLocaleDateString("en-US", { weekday: "long" }))} briefing · ready</div></div></div>
+      <div class="core-wrap${brief.on ? " speaking" : ""}" role="button" tabindex="0" data-act="brief" aria-label="${brief.on ? "Stop the spoken briefing" : "Play a spoken briefing"}">
+        <div class="core-stage"><canvas id="core" aria-hidden="true"></canvas>
+        <div class="core-label"><div class="core-name">CORE</div><div class="core-sub" id="core-sub">${coreSubText()}</div></div></div>
+        <p class="core-cap" id="core-cap"${brief.on ? "" : " hidden"}>${captionHtml()}</p></div>
       <div class="core-body">
       <p class="hero-greet">${greet}.</p>
       <p class="hero-sub">${!top.length ? "Pick your top 3 for today" : openTop ? openTop + " of your top 3 still open" : "Top 3 cleared. Nice work."} · ${dueToday} to-do${dueToday === 1 ? "" : "s"} · ${sample.meetings.length} meetings today</p>
@@ -615,6 +617,10 @@
     else if (act === "scope") { scope = b.dataset.s; store.set("cc-scope", scope); render(); }
     else if (act === "new") openEditor(null);
     else if (act === "go-todos") location.hash = "#todos";
+    else if (act === "brief") { if (brief.on) stopBrief(); else startBrief(); }
+  });
+  $("#view").addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && e.target.dataset && e.target.dataset.act === "brief") { e.preventDefault(); e.target.click(); }
   });
   $("#view").addEventListener("submit", (e) => {
     if (e.target.id !== "qa-form") return;
@@ -658,8 +664,97 @@
     toast("Theme: " + THEMES[(i + 1) % THEMES.length].name);
   });
 
+  /* ---------- CORE voice briefing (built-in device voice, works offline) ----------
+     The device voice doesn't share its sound wave, so the sphere follows each spoken
+     word (boundary events) plus a simulated syllable rhythm while a sentence is playing. */
+  const synth = window.speechSynthesis || null;
+  let brief = { on: false, speaking: false, text: "", upto: 0, token: 0 };
+  let syllTimer = 0;
+  if (synth) { synth.getVoices(); if ("onvoiceschanged" in synth) synth.onvoiceschanged = () => synth.getVoices(); }
+  const clip = (t) => { t = String(t || "").trim().replace(/\s+/g, " "); return t.length > 70 ? t.slice(0, 67).replace(/\s\S*$/, "") + "…" : t; };
+  const sayList = (arr) => arr.length < 2 ? arr.join("") : arr.slice(0, -1).join(", ") + " and " + arr[arr.length - 1];
+  const plural = (n, one, many) => n === 1 ? "1 " + one : n + " " + (many || one + "s");
+  function buildBriefing() {
+    const d = now(), h = d.getHours(), t = todayS(), tom = addDaysS(t, 1);
+    const all = todos(), open = all.filter(isOpen);
+    const day = d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+    const L = [];
+    if (h >= 17) {
+      const done = all.filter((i) => !isOpen(i) && i.doneAt && ymd(new Date(i.doneAt)) === t);
+      const carry = open.filter(isToday), next = open.filter((i) => i.due === tom || i.planDay === tom);
+      L.push(`Good evening. Here's your wrap-up for ${day}.`);
+      L.push(done.length ? `You finished ${plural(done.length, "item")}: ${sayList(done.slice(0, 3).map((i) => clip(i.title)))}${done.length > 3 ? ", and more" : ""}.` : "Nothing was checked off today.");
+      if (carry.length) L.push(`${plural(carry.length, "item")} ${carry.length === 1 ? "carries" : "carry"} over, starting with ${clip(carry.slice().sort(sortTodos)[0].title)}.`);
+      L.push(next.length ? `Tomorrow you have ${plural(next.length, "item")} lined up: ${sayList(next.slice(0, 3).map((i) => clip(i.title)))}.` : "Nothing is planned for tomorrow yet. Pick your top three before you sign off.");
+    } else {
+      const top = top3Today(), topOpen = top.filter(isOpen);
+      const over = open.filter(isOverdue).sort(sortTodos);
+      const due = open.filter((i) => i.due === t);
+      const wait = open.filter((i) => i.waitingOn && (!i.due || i.due <= addDaysS(t, 2)));
+      L.push(`Good ${h < 12 ? "morning" : "afternoon"}. It's ${day}. Here's your briefing.`);
+      if (!top.length) L.push("You haven't picked a top three yet.");
+      else if (!topOpen.length) L.push("Your top three are all done. Nice work.");
+      else L.push(`Your focus${topOpen.length === 1 ? " is" : "es are"}: ${sayList(topOpen.map((i) => clip(i.title)))}.`);
+      if (over.length) L.push(`${plural(over.length, "item is", "items are")} overdue: ${sayList(over.slice(0, 3).map((i) => clip(i.title)))}${over.length > 3 ? ", and more" : ""}.`);
+      if (due.length) L.push(`Due today: ${sayList(due.slice(0, 3).map((i) => clip(i.title)))}${due.length > 3 ? ", and more" : ""}.`);
+      if (wait.length) L.push(`You're waiting on ${sayList(wait.slice(0, 3).map((i) => i.waitingOn + " for " + clip(i.title)))}.`);
+      if (!over.length && !due.length) L.push("Nothing overdue and nothing due today.");
+    }
+    L.push("Meetings and training will join this briefing in a later update.");
+    return L;
+  }
+  function pickVoice() {
+    const vs = synth.getVoices().filter((v) => /^en[-_]US/i.test(v.lang));
+    return vs.find((v) => /premium|enhanced|natural|neural/i.test(v.name)) || vs.find((v) => v.localService && v.default) || vs.find((v) => v.default) || vs[0] || null;
+  }
+  const coreSubText = () => brief.on ? "Speaking · tap to stop" : esc(now().toLocaleDateString("en-US", { weekday: "long" })) + " briefing · tap to play";
+  function captionHtml() {
+    const t = brief.text, u = Math.min(brief.upto, t.length);
+    return `<span class="said">${esc(t.slice(0, u))}</span>${esc(t.slice(u))}`;
+  }
+  function paintCaption() {
+    const cap = $("#core-cap"), sub = $("#core-sub"), wrap = document.querySelector(".core-wrap");
+    if (cap) { cap.innerHTML = captionHtml(); cap.hidden = !brief.on; }
+    if (sub) sub.innerHTML = coreSubText();
+    if (wrap) { wrap.classList.toggle("speaking", brief.on); wrap.setAttribute("aria-label", brief.on ? "Stop the spoken briefing" : "Play a spoken briefing"); }
+  }
+  function startBrief() {
+    if (!synth || !window.SpeechSynthesisUtterance) { toast("This browser has no built-in voice"); return; }
+    synth.cancel();
+    const token = ++brief.token, lines = buildBriefing(), voice = pickVoice();
+    brief = { on: true, speaking: false, text: lines[0], upto: 0, token };
+    lines.forEach((text, n) => {
+      const u = new SpeechSynthesisUtterance(text);
+      if (voice) u.voice = voice;
+      u.lang = "en-US"; u.rate = 1; u.pitch = 1;
+      u.onstart = () => { if (brief.token !== token) return; brief.speaking = true; brief.text = text; brief.upto = 0; paintCaption(); };
+      u.onboundary = (e) => {
+        if (brief.token !== token || (e.name && e.name !== "word")) return;
+        const end = text.indexOf(" ", e.charIndex + 1);
+        brief.upto = e.charLength ? e.charIndex + e.charLength : end < 0 ? text.length : end;
+        coreEnergy = Math.max(coreEnergy, 0.85); ripples.push({ r: 0, a: 0.55 }); if (ripples.length > 8) ripples.shift();
+        paintCaption();
+      };
+      u.onend = () => { if (brief.token !== token) return; brief.speaking = false; brief.upto = text.length; paintCaption(); if (n === lines.length - 1) stopBrief(); };
+      u.onerror = (e) => { if (brief.token === token && e.error !== "interrupted" && e.error !== "canceled") stopBrief(); };
+      synth.speak(u);
+    });
+    clearInterval(syllTimer);
+    syllTimer = setInterval(() => { // fake syllable rhythm: bursts with short gaps
+      coreTarget = brief.speaking ? (Math.random() < 0.15 ? 0.12 : 0.35 + Math.random() * 0.65) : 0;
+    }, 110);
+    paintCaption(); startCore();
+  }
+  function stopBrief() {
+    brief.token++; brief.on = false; brief.speaking = false; brief.text = ""; brief.upto = 0;
+    if (synth) synth.cancel();
+    clearInterval(syllTimer); coreTarget = 0;
+    paintCaption();
+  }
+
   /* ---------- the CORE: a slowly turning sphere of linked particles ---------- */
   let coreRaf = 0, coreAngle = 0, coreColor = null, coreNet = null;
+  let coreEnergy = 0, coreTarget = 0; const ripples = [];
   const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   function buildNet(n) {
     const pts = [], golden = Math.PI * (3 - Math.sqrt(5));
@@ -688,12 +783,27 @@
       if (!coreColor) coreColor = getComputedStyle(document.documentElement).getPropertyValue("--accent-rgb").trim();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
-      const R = Math.min(w, h) * 0.32, cx = w / 2, cy = h / 2 - 24;
+      coreEnergy += (coreTarget - coreEnergy) * 0.18;
+      if (coreEnergy < 0.001) coreEnergy = 0;
+      const E = coreEnergy, T = performance.now() / 1000;
+      const R = Math.min(w, h) * 0.32 * (1 + 0.12 * E), cx = w / 2, cy = h / 2 - 24;
+      if (E > 0.01) { // glow that breathes with the voice
+        const g = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, R * 1.6);
+        g.addColorStop(0, `rgba(${coreColor},${(0.28 * E).toFixed(3)})`); g.addColorStop(1, `rgba(${coreColor},0)`);
+        ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      }
+      for (let n = ripples.length - 1; n >= 0; n--) { // rings sent out on each word
+        const rp = ripples[n]; rp.r += 1.6; rp.a *= 0.95;
+        if (rp.a < 0.02) { ripples.splice(n, 1); continue; }
+        ctx.strokeStyle = `rgba(${coreColor},${rp.a.toFixed(3)})`; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(cx, cy, R * 1.04 + rp.r, 0, 6.2832); ctx.stroke();
+      }
       const ca = Math.cos(coreAngle), sa = Math.sin(coreAngle), tilt = 0.35, ct = Math.cos(tilt), st = Math.sin(tilt);
-      const P = coreNet.pts.map(([x, y, z]) => {
+      const P = coreNet.pts.map(([x, y, z], n) => {
         const x1 = x * ca + z * sa, z1 = -x * sa + z * ca;      // spin
         const y2 = y * ct - z1 * st, z2 = y * st + z1 * ct;     // tilt
-        return [cx + x1 * R, cy + y2 * R, z2];
+        const k = E > 0.01 && !reduceMotion ? 1 + E * 0.09 * Math.sin(n * 1.7 + T * 11) : 1; // surface ripple while talking
+        return [cx + x1 * R * k, cy + y2 * R * k, z2];
       });
       ctx.lineWidth = 0.6;
       for (const [i, k] of coreNet.links) {
@@ -706,7 +816,9 @@
         ctx.fillStyle = `rgba(${coreColor},${a.toFixed(3)})`;
         ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
       }
-      if (!reduceMotion && !document.hidden) { coreAngle += 0.0025; coreRaf = requestAnimationFrame(frame); }
+      if (document.hidden) return;
+      if (!reduceMotion) coreAngle += 0.0025 + 0.012 * E;
+      if (!reduceMotion || brief.on || E > 0) coreRaf = requestAnimationFrame(frame);
     }
     frame();
   }

@@ -294,8 +294,15 @@
     const alerts = panel("Alerts", nAl ? `${nAl} ACTIVE` : "ALL CLEAR", nAl ? `<ul class="alerts">${bkRow}${al.slice(0, bkRow ? 5 : 6).map(({ i, type }) =>
       `<li class="${type === "over" ? "over" : "wait"}"><span class="dot" aria-hidden="true"></span><button class="a-txt" data-act="edit" data-id="${esc(i.id)}">${esc(i.waitingOn ? "Waiting on " + i.waitingOn + ": " + i.title : i.title)}<span class="a-meta">${alMeta(i, type)}${i.area === "personal" ? " · Personal" : ""}</span></button></li>`).join("")}</ul>${al.length > (bkRow ? 5 : 6) ? `<a class="p-link" href="#todos">+${al.length - (bkRow ? 5 : 6)} more</a>` : ""}` : `<div class="empty">Nothing overdue, nothing due today, nobody to chase.</div>`);
 
+    const projPanel = (() => {
+      const act = allProjects().filter((p) => p.status === "active"); if (!act.length) return "";
+      const rows = act.map((p) => ({ p, n: projStats(p.name).next })).sort((a, b) => (a.n ? 1 : 0) - (b.n ? 1 : 0) || a.p.name.localeCompare(b.p.name));
+      const stuck = rows.filter((x) => !x.n).length;
+      return panel("Projects", act.length + " ACTIVE" + (stuck ? ` · <span class="bad">${stuck} STUCK</span>` : ""), `<ul class="h-proj">${rows.slice(0, 6).map(({ p, n }) =>
+        `<li><button type="button" class="linkish" data-act="proj-open" data-name="${esc(p.name)}"><b>${esc(p.name)}</b><span class="${n ? "" : "bad"}">${n ? "Next: " + esc(n.title) : "No next step. Add one."}</span></button></li>`).join("")}</ul>${rows.length > 6 ? `<button type="button" class="p-link linkbtn" data-act="td-mode" data-m="projects">All ${rows.length} projects</button>` : ""}`);
+    })();
     // Order follows the day: act now → do today → how I'm trending → the world → extras
-    return `<div class="grid home-grid">${hero}${kpis}${alerts}${meeting}${topPanel(mondayOfS(t))}${goals}${workout}${goalsBarsPanel(t)}${balance}${health}${chart}${renderMarkets()}</div>`;
+    return `<div class="grid home-grid">${hero}${kpis}${alerts}${meeting}${topPanel(mondayOfS(t))}${goals}${workout}${projPanel}${goalsBarsPanel(t)}${balance}${health}${chart}${renderMarkets()}</div>`;
   }
 
 
@@ -1584,7 +1591,7 @@
     return L.join("\n").trim();
   }
   function ppClick(act, b) {
-    if (act === "td-mode") { todoMode = b.dataset.m; projOpen = null; store.set("cc-todo-mode", todoMode); render(); window.scrollTo(0, 0); }
+    if (act === "td-mode") { todoMode = b.dataset.m; projOpen = null; store.set("cc-todo-mode", todoMode); if (location.hash !== "#todos") location.hash = "#todos"; render(); window.scrollTo(0, 0); }
     else if (act === "proj-open") { projOpen = b.dataset.name; todoMode = "projects"; store.set("cc-todo-mode", todoMode); if (location.hash !== "#todos") location.hash = "#todos"; render(); window.scrollTo(0, 0); }
     else if (act === "proj-back") { projOpen = null; render(); }
     else if (act === "proj-status") { saveProj(b.dataset.name, { status: b.dataset.s }); toast(b.dataset.name + ": " + STATUS[b.dataset.s]); }
@@ -1909,9 +1916,26 @@
     const multi = getComputedStyle(g).gridTemplateColumns.split(" ").length > 1;
     g.classList.toggle("masonry", multi);
     const kids = [...g.children];
+    kids.forEach((k) => { k.style.minHeight = ""; k.classList.remove("stretched"); });
     if (!multi) { kids.forEach((k) => { k.style.gridRowEnd = ""; }); return; }
     const gap = parseFloat(getComputedStyle(g).columnGap) || 16;
-    kids.forEach((k) => { k.style.gridRowEnd = "span " + Math.max(1, Math.ceil((k.getBoundingClientRect().height + gap) / ROW)); });
+    const span = (k) => { k.style.gridRowEnd = "span " + Math.max(1, Math.ceil((k.getBoundingClientRect().height + gap) / ROW)); };
+    kids.forEach(span);
+    // Even out the columns above each full-width panel (e.g. Markets): the last panel in a
+    // shorter column grows to meet the line, so there's no hole before the wide panel.
+    const gw = g.getBoundingClientRect().width, R = kids.map((k) => ({ k, r: k.getBoundingClientRect() }));
+    const walls = R.filter((x) => x.r.width > gw * 0.9).map((x) => x.r.top).sort((a, b) => a - b);
+    let prev = -Infinity;
+    walls.forEach((wall) => {
+      const cols = {};
+      R.forEach((x) => { if (x.r.width > gw * 0.9 || x.r.top < prev || x.r.bottom > wall) return; const c = Math.round(x.r.left); if (!cols[c] || x.r.bottom > cols[c].r.bottom) cols[c] = x; });
+      const list = Object.values(cols);
+      if (list.length > 1) {
+        const line = Math.max(...list.map((x) => x.r.bottom));
+        list.forEach((x) => { const add = Math.floor((line - x.r.bottom) / ROW) * ROW; if (add >= 8) { x.k.style.minHeight = (x.r.height + add) + "px"; x.k.classList.add("stretched"); span(x.k); } });
+      }
+      prev = wall;
+    });
     if (window.ResizeObserver && packedGrid !== g) { // watch panels that change height (charts, text wrapping)
       if (packRO) packRO.disconnect();
       packedGrid = g;

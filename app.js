@@ -1234,14 +1234,14 @@
     counters: [], phases: [], metrics: [["Health", [["weight", "Weight (lb)", "Down from start"]]]], cols: [["start", "Start"], ["end", "End"]] }; };
 
   function gSetup() {
-    return `<section class="panel span-all g-setup"><div class="p-head"><h2 class="p-title">Set up your goals</h2><span class="p-tag">PRIVATE · THIS DEVICE</span></div>
-      <p class="tr-p">Your goals setup (habits, phases, scorecard) is personal, so it isn't part of the app's public code. Import the setup file once on each device and it's saved here, like your to-dos.</p>
+    return `<section class="panel span-all g-setup"><div class="p-head"><h2 class="p-title">Set up your goals</h2><span class="p-tag">PRIVATE · SYNCS TO YOUR DEVICES</span></div>
+      <p class="tr-p">Your goals setup (habits, phases, scorecard) is personal, so it isn't part of the app's public code. Import your setup file (for example year-31-setup.json) once. It's saved with your data and syncs to your other devices when you're signed in.</p>
       <div class="g-imp">
         <label class="btn primary" for="g-file">Choose setup file</label><input type="file" id="g-file" accept=".json,application/json,text/plain" hidden>
         <span class="muted">or paste it:</span>
       </div>
       <label class="sr" for="g-paste">Paste setup</label><textarea id="g-paste" class="field" rows="4" placeholder='Paste the whole setup file here, starting with {'></textarea>
-      <div class="sheet-actions"><button type="button" class="btn" data-act="g-starter">Use a simple starter instead</button><span class="grow"></span><button type="button" class="btn primary" data-act="g-import">Import pasted setup</button></div>
+      <div class="sheet-actions"><button type="button" class="btn" data-act="g-starter">Blank generic template</button><span class="grow"></span><button type="button" class="btn primary" data-act="g-import">Import pasted setup</button></div>
     </section>`;
   }
   function gHead(c, sub) {
@@ -1392,7 +1392,7 @@
     const c = GC();
     if (act === "g-view") { gView = b.dataset.v; store.set("cc-goal-view", gView); render(); window.scrollTo(0, 0); return true; }
     if (act === "g-import") { importConfig(($("#g-paste") || {}).value || ""); return true; }
-    if (act === "g-starter") { db.meta("goalsConfig", STARTER()); toast("Starter goals set up. Replace them anytime in Plan."); return true; }
+    if (act === "g-starter") { if (!b.dataset.armed) { b.dataset.armed = "1"; b.classList.add("danger", "armed"); b.textContent = "Tap again: generic, not Year 31"; return true; } db.meta("goalsConfig", STARTER()); toast("Starter goals set up. Replace them anytime in Plan."); return true; }
     if (!c) return false;
     if (act === "g-habit") { const d = b.dataset.d, h = c.habits.find((x) => x.k === b.dataset.k); if (habitAuto(d, h) && !habitManual(d, h)) { toast("Logged from today's workout"); return true; } editDay(d, (r) => { r.h[h.k] = !r.h[h.k]; }); return true; }
     if (act === "g-inc" || act === "g-dec") { editDay(gSelD(c), (r) => { r.c[b.dataset.k] = Math.max(0, (r.c[b.dataset.k] || 0) + (act === "g-inc" ? 1 : -1)); }); return true; }

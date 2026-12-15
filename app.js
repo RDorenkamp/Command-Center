@@ -67,6 +67,11 @@
       { type: "wait", text: "Waiting on dentist: appointment time", meta: "Follow up Thu · Personal" },
     ],
     lastBackupDays: 9,
+    // Year 31 life areas, 0-100 (sample) and where you want to be
+    balance: [
+      { k: "WORK", v: 78, t: 80 }, { k: "FITNESS", v: 72, t: 85 }, { k: "HEALTH", v: 64, t: 80 },
+      { k: "MONEY", v: 58, t: 75 }, { k: "LEARNING", v: 81, t: 75 }, { k: "PEOPLE", v: 55, t: 80 },
+    ],
   };
 
   /* ---------- building blocks ---------- */
@@ -84,11 +89,11 @@
     </div>`;
   }
 
-  function sparkline(series) {
+  function sparkline(series, color) {
     const w = 100, h = 28, lo = Math.min(...series), hi = Math.max(...series), span = hi - lo || 1;
     const pts = series.map((v, i) => [(i / (series.length - 1)) * w, h - 3 - ((v - lo) / span) * (h - 6)]);
     const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join("");
-    return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="${line}L${w} ${h}L0 ${h}Z"/><path d="${line}"/></svg>`;
+    return `<svg class="spark" style="--sc:${color || "var(--accent)"}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="${line}L${w} ${h}L0 ${h}Z"/><path d="${line}"/></svg>`;
   }
 
   function weekChart(vals) {
@@ -109,6 +114,22 @@
       ${grid}${bars}</svg>`;
   }
 
+  function radar(areas) {
+    const cx = 200, cy = 150, R = 100, n = areas.length;
+    const pt = (i, f) => { const a = -Math.PI / 2 + (i / n) * 2 * Math.PI; return [cx + Math.cos(a) * R * f, cy + Math.sin(a) * R * f]; };
+    const poly = (f) => areas.map((_, i) => pt(i, typeof f === "function" ? f(i) : f).map((x) => x.toFixed(1)).join(",")).join(" ");
+    const webs = [0.25, 0.5, 0.75, 1].map((f) => `<polygon class="web" points="${poly(f)}"/>`).join("");
+    const axes = areas.map((_, i) => { const [x, y] = pt(i, 1); return `<line class="axis" x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"/>`; }).join("");
+    const labels = areas.map((a, i) => {
+      const [x, y] = pt(i, 1.2), anchor = Math.abs(x - cx) < 4 ? "middle" : x > cx ? "start" : "end";
+      return `<text x="${x.toFixed(1)}" y="${(y + 3).toFixed(1)}" text-anchor="${anchor}">${esc(a.k)} <tspan class="v">${a.v}</tspan></text>`;
+    }).join("");
+    const dots = areas.map((a, i) => { const [x, y] = pt(i, a.v / 100); return `<circle class="pt" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3"/>`; }).join("");
+    return `<svg class="radar" viewBox="0 0 400 300" role="img" aria-label="Life balance: ${areas.map((a) => a.k.toLowerCase() + " " + a.v).join(", ")}">
+      ${webs}${axes}<polygon class="target" points="${poly((i) => areas[i].t / 100)}"/><polygon class="shape" points="${poly((i) => areas[i].v / 100)}"/>${dots}${labels}</svg>
+      <div class="legend"><span><i></i>NOW</span><span><i class="t"></i>TARGET</span></div>`;
+  }
+
   function panel(title, tag, body, cls) {
     return `<section class="panel ${cls || ""}"><div class="p-head"><h2 class="p-title">${esc(title)}</h2>${tag ? `<span class="p-tag">${tag}</span>` : ""}</div>${body}</section>`;
   }
@@ -119,19 +140,31 @@
     const greet = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
     const openTop = sample.top3.filter((t) => !t.done).length;
 
-    const hero = `<section class="panel hero span-2">
+    const avgGoal = Math.round(sample.goals.reduce((a, g) => a + g.pct, 0) / sample.goals.length);
+    const overdue = sample.alerts.filter((a) => a.type === "over").length;
+    const hero = `<section class="panel core-hero span-all">
+      <div class="core-wrap"><canvas id="core" aria-hidden="true"></canvas>
+        <div class="core-label"><div class="core-name">CORE</div><div class="core-sub">${esc(d.toLocaleDateString("en-US", { weekday: "long" }))} briefing · ready</div></div></div>
+      <div class="core-body">
       <p class="hero-greet">${greet}.</p>
       <p class="hero-sub">${openTop ? openTop + " of your top 3 still open" : "Top 3 cleared. Nice work."} · ${sample.meetings.length} meetings today</p>
       <ol class="top3">${sample.top3.map((t, i) => `<li class="${t.done ? "done" : ""}">
         <span class="num">0${i + 1}</span><span class="txt">${esc(t.title)}</span>
         <button class="check" data-act="top3" data-id="${t.id}" aria-label="${t.done ? "Mark not done" : "Mark done"}: ${esc(t.title)}">${CHECK}</button></li>`).join("")}</ol>
+      </div>
     </section>`;
 
-    const rings = panel("Status", "TODAY", `<div class="rings">
-      ${ring("To-dos", sample.tasksToday.done, sample.tasksToday.total, "DONE", "var(--accent)")}
-      ${ring("Training", sample.trainingWeek.done, sample.trainingWeek.planned, "THIS WEEK", "var(--good)")}
-      ${ring("Year 31", Math.round(sample.goals.reduce((a, g) => a + g.pct, 0) / sample.goals.length), 100, "OVERALL", "var(--personal)")}
-    </div>`);
+    const kpi = (k, v, unit, sub, color) => `<div class="kpi" style="--kc:${color}"><div class="kpi-k">${k}</div><div class="kpi-v">${v}${unit ? `<small>${unit}</small>` : ""}</div><div class="kpi-d">${sub}</div></div>`;
+    const kpis = `<section class="kpis span-all" aria-label="Key numbers">
+      ${kpi("To-dos", sample.tasksToday.done, "/" + sample.tasksToday.total, "done today", "var(--c1)")}
+      ${kpi("Meetings", sample.meetings.length, "", "on today", "var(--c2)")}
+      ${kpi("Overdue", overdue, "", overdue ? "needs action" : "all clear", overdue ? "var(--danger)" : "var(--c3)")}
+      ${kpi("Training", sample.trainingWeek.done, "/" + sample.trainingWeek.planned, "this week", "var(--c3)")}
+      ${kpi("Year 31", avgGoal, "%", "overall", "var(--c5)")}
+      ${kpi("Backup", sample.lastBackupDays, "d", "since last", sample.lastBackupDays > 7 ? "var(--warn)" : "var(--c3)")}
+    </section>`;
+
+    const balance = panel("Life balance", "YEAR 31 AREAS", radar(sample.balance));
 
     const upcoming = sample.meetings.filter((m) => m.start.getTime() + m.mins * 6e4 > d.getTime());
     const next = upcoming[0];
@@ -167,9 +200,9 @@
     const chart = panel("Output", "TO-DOS FINISHED · THIS WEEK", weekChart(sample.weekDone) +
       `<div class="chart-sum"><span>Total <b>${total}</b></span><span>Daily avg <b>${(total / daysSoFar).toFixed(1)}</b></span><span>Best <b>${Math.max(...sample.weekDone.filter((v, i) => i <= daysSoFarIdx))}</b></span></div>`);
 
-    const health = panel("Health", "7-DAY TREND", `<div class="readouts">${sample.health.map((m) => `<div class="readout">
+    const health = panel("Health", "7-DAY TREND", `<div class="readouts">${sample.health.map((m, i) => `<div class="readout">
       <div class="ro-k">${esc(m.k)}</div><div class="ro-v">${esc(m.v)}<small>${esc(m.unit)}</small></div>
-      <div class="ro-d ${m.dir}">${esc(m.d)} <span style="color:var(--muted)">7d</span></div>${sparkline(m.series)}</div>`).join("")}</div>`);
+      <div class="ro-d ${m.dir}">${esc(m.d)} <span style="color:var(--muted)">7d</span></div>${sparkline(m.series, ["var(--c2)", "var(--c3)", "var(--c4)"][i])}</div>`).join("")}</div>`);
 
     const alerts = panel("Alerts", `${sample.alerts.length} ACTIVE`, `<ul class="alerts">${sample.alerts.map((a) =>
       `<li class="${a.type}"><span class="dot" aria-hidden="true"></span><span>${esc(a.text)}<span class="a-meta">${esc(a.meta)}</span></span></li>`).join("")}</ul>`);
@@ -180,7 +213,7 @@
       <div class="sys-item"><div class="ro-k">Last backup</div><div class="ro-v ${bk > 7 ? "warn" : "ok"}">${bk} days ago</div><div class="ro-d" style="color:var(--muted)">${bk > 7 ? "Reminder will show" : "All good"}</div></div>
     </div>`);
 
-    return `<div class="grid">${hero}${rings}${meeting}${workout}${goals}${chart}${health}${alerts}${system}</div>`;
+    return `<div class="grid">${hero}${kpis}${meeting}${workout}${goals}${balance}${chart}${health}${alerts}${system}</div>`;
   }
 
   /* ---------- other sections: placeholders until their build step ---------- */
@@ -204,6 +237,7 @@
       if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
     $("#view").innerHTML = view === "home" ? renderHome() : renderSoon(view);
+    startCore();
   }
   function route() {
     const h = location.hash.slice(1);
@@ -230,16 +264,84 @@
   }
   $("#fab").addEventListener("click", () => toast("Quick capture comes online in step 2.2."));
 
-  /* ---------- night mode (remembered on this device) ---------- */
-  const nightBtn = $("#night-btn");
-  function setNight(on) {
-    if (on) document.documentElement.setAttribute("data-theme", "night"); else document.documentElement.removeAttribute("data-theme");
-    nightBtn.setAttribute("aria-pressed", String(on));
-    document.querySelector('meta[name="theme-color"]').setAttribute("content", on ? "#060302" : "#04070c");
-    store.set("cc-night", on ? "1" : "0");
+  /* ---------- themes (remembered on this device) ---------- */
+  const THEMES = [
+    { id: "copper", name: "COPPER", color: "#050404" },
+    { id: "cyan", name: "CYAN", color: "#04070c" },
+    { id: "night", name: "NIGHT", color: "#050101" },
+  ];
+  function setTheme(id) {
+    const t = THEMES.find((x) => x.id === id) || THEMES[0];
+    if (t.id === "copper") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", t.id);
+    $("#theme-name").textContent = t.name;
+    $("#theme-btn").setAttribute("aria-label", "Theme: " + t.name.toLowerCase() + ". Tap to change.");
+    document.querySelector('meta[name="theme-color"]').setAttribute("content", t.color);
+    store.set("cc-theme", t.id);
+    coreColor = null; // core picks up the new color
   }
-  nightBtn.addEventListener("click", () => setNight(nightBtn.getAttribute("aria-pressed") !== "true"));
-  setNight(store.get("cc-night") === "1");
+  $("#theme-btn").addEventListener("click", () => {
+    const cur = store.get("cc-theme") || "copper";
+    const i = THEMES.findIndex((x) => x.id === cur);
+    setTheme(THEMES[(i + 1) % THEMES.length].id);
+    toast("Theme: " + THEMES[(i + 1) % THEMES.length].name);
+  });
+
+  /* ---------- the CORE: a slowly turning sphere of linked particles ---------- */
+  let coreRaf = 0, coreAngle = 0, coreColor = null, coreNet = null;
+  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function buildNet(n) {
+    const pts = [], golden = Math.PI * (3 - Math.sqrt(5));
+    for (let i = 0; i < n; i++) {
+      const y = 1 - (i / (n - 1)) * 2, r = Math.sqrt(1 - y * y), th = golden * i;
+      const j = 1 + (Math.sin(i * 12.9898) * 43758.5453 % 1) * 0.08; // tiny fixed jitter
+      pts.push([Math.cos(th) * r * j, y * j, Math.sin(th) * r * j]);
+    }
+    const links = [];
+    for (let i = 0; i < n; i++) for (let k = i + 1; k < n; k++) {
+      const dx = pts[i][0] - pts[k][0], dy = pts[i][1] - pts[k][1], dz = pts[i][2] - pts[k][2];
+      if (dx * dx + dy * dy + dz * dz < 0.075) links.push([i, k]);
+    }
+    return { pts, links };
+  }
+  function startCore() {
+    cancelAnimationFrame(coreRaf);
+    const cv = document.getElementById("core");
+    if (!cv) return;
+    const ctx = cv.getContext("2d");
+    if (!coreNet) coreNet = buildNet(window.innerWidth < 700 ? 220 : 320);
+    function frame() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2), w = cv.clientWidth, h = cv.clientHeight;
+      if (!w || !h) return;
+      if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+      if (!coreColor) coreColor = getComputedStyle(document.documentElement).getPropertyValue("--accent-rgb").trim();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const R = Math.min(w, h) * 0.32, cx = w / 2, cy = h / 2 - 24;
+      const ca = Math.cos(coreAngle), sa = Math.sin(coreAngle), tilt = 0.35, ct = Math.cos(tilt), st = Math.sin(tilt);
+      const P = coreNet.pts.map(([x, y, z]) => {
+        const x1 = x * ca + z * sa, z1 = -x * sa + z * ca;      // spin
+        const y2 = y * ct - z1 * st, z2 = y * st + z1 * ct;     // tilt
+        return [cx + x1 * R, cy + y2 * R, z2];
+      });
+      ctx.lineWidth = 0.6;
+      for (const [i, k] of coreNet.links) {
+        const z = (P[i][2] + P[k][2]) / 2, a = 0.06 + (z + 1) * 0.16;
+        ctx.strokeStyle = `rgba(${coreColor},${a.toFixed(3)})`;
+        ctx.beginPath(); ctx.moveTo(P[i][0], P[i][1]); ctx.lineTo(P[k][0], P[k][1]); ctx.stroke();
+      }
+      for (const [x, y, z] of P) {
+        const a = 0.25 + (z + 1) * 0.37, r = 0.7 + (z + 1) * 0.8;
+        ctx.fillStyle = `rgba(${coreColor},${a.toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+      }
+      if (!reduceMotion && !document.hidden) { coreAngle += 0.0025; coreRaf = requestAnimationFrame(frame); }
+    }
+    frame();
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) startCore(); });
+  let lastW = window.innerWidth;
+  window.addEventListener("resize", () => { if (window.innerWidth === lastW) return; lastW = window.innerWidth; coreNet = null; startCore(); });
+  setTheme(store.get("cc-theme") || "copper");
 
   /* ---------- live clock ---------- */
   let lastMinute = -1;

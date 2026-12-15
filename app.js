@@ -292,7 +292,7 @@
 
     const system = panel("System", "", systemBody(bi));
 
-    return `<div class="grid">${hero}${kpis}${meeting}${workout}${goals}${balance}${renderMarkets()}${chart}${health}${alerts}${system}</div>`;
+    return `<div class="grid">${hero}${kpis}${meeting}${workout}${goals}${goalsBarsPanel(t)}${balance}${renderMarkets()}${chart}${health}${alerts}${system}</div>`;
   }
 
 
@@ -1368,6 +1368,28 @@
     const sc = gScore(c, t), live = t >= c.start && t <= c.end, n = daysBetween(c.start, t) + 1;
     return panel(c.name || "Goals", live ? `DAY ${n} / ${gTotal(c)}` : "", (live ? habitButtons(c, t, false).replace('class="g-habits"', 'class="g-habits compact"') : `<p class="tr-p">Starts ${fmtShort(c.start)}.</p>`) +
       `<div class="chart-sum"><span>Today <b>${sc}/${c.habits.length}</b></span><span>Streak <b>${gStreak(c, t)}d</b></span>${(() => { const a = gWeekAvg(c, sundayOf(t)); return a == null ? "" : `<span>Week avg <b>${a.toFixed(1)}</b></span>`; })()}</div><a class="btn block" href="#goals">Open ${esc(c.name || "goals")}</a>`);
+  }
+  // Bar graph with a pace line: phase checklist vs time, each habit vs the target
+  function goalsBarsPanel(t) {
+    const c = GC(); if (!c || t < c.start) return "";
+    const end = t > c.end ? c.end : t, days = daysBetween(c.start, end) + 1, target = Math.round((gGood(c) / c.habits.length) * 100);
+    const row = (name, tag, pct, pace, note, behind, personal) => `<div class="goal"><div class="goal-row"><span class="goal-name">${esc(name)}${tag ? `<span class="goal-area">${esc(tag)}</span>` : ""}</span><span class="goal-pct">${pct}%</span></div>
+      <div class="bar${personal ? " personal" : ""}"><i style="width:${Math.max(pct, 1)}%"></i><span class="pace" style="left:${Math.min(pace, 99.5)}%"></span></div>
+      <div class="goal-note${behind ? " behind" : ""}">${esc(note)}</div></div>`;
+    let html = "";
+    const ph = gPhase(c, end);
+    if (ph && ph.items && ph.items.length) {
+      const done = ph.items.filter((_, j) => taskDone(ph.id + "-" + j)).length, pct = Math.round((done / ph.items.length) * 100);
+      const span = daysBetween(ph.from, ph.to) + 1, pace = Math.round((Math.min(span, Math.max(0, daysBetween(ph.from, end) + 1)) / span) * 100);
+      html += row(ph.n + " checklist", done + "/" + ph.items.length, pct, pace, pct >= pace ? "On or ahead of pace" : "Behind pace by " + (pace - pct) + " pts", pct < pace, false);
+    }
+    c.habits.forEach((h) => {
+      let n = 0, L = 0; for (let i = 0; i < days; i++) { const d = addDaysS(c.start, i); if (!gLogged(c, d)) continue; L++; if (habitOn(d, h)) n++; }
+      if (!L) return;
+      const pct = Math.round((n / L) * 100);
+      html += row(h.t, n + "/" + L + " days", pct, target, pct >= target ? "At or above your " + target + "% target" : "Below target by " + (target - pct) + " pts", pct < target, true);
+    });
+    return panel((c.name || "Goals") + " progress", "LINE = ON PACE", html + `<p class="goal-note">Habits count the days you logged. The line on each habit is your ${target}% target (${gGood(c)} of ${c.habits.length} a day).</p>`);
   }
   function habitRadar(t) {
     const c = GC(); if (!c) return null;

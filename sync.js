@@ -146,7 +146,8 @@
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("That email doesn't look right.");
       // Tell Supabase exactly where to send a tapped link back to: this app's own address
       const back = location.origin + location.pathname.replace(/[^/]*$/, "");
-      await call("/auth/v1/otp?redirect_to=" + encodeURIComponent(back), { method: "POST", body: { email, create_user: true } });
+      try { await call("/auth/v1/otp?redirect_to=" + encodeURIComponent(back), { method: "POST", body: { email, create_user: true } }); }
+      catch (e) { if (e.status === 429 || /rate limit/i.test(e.message)) throw new Error("Supabase only sends a few sign-in emails an hour, and that limit is used up. Wait about an hour, then tap Send email once. If an earlier email arrived, you can use its link instead."); throw e; }
       set({ pendingEmail: email, error: "" });
     },
     async verify(code) {

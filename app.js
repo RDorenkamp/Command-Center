@@ -1240,6 +1240,49 @@
     if (max == null) return { label: ct.hint || "", max: null };
     return { label: max === 0 ? ct.zeroLabel || "Target: 0" : `Target: ${max} or fewer`, max };
   }
+  /* ---------- Week stats: every habit and counter against its target,
+     against the same days last week, and week by week ---------- */
+  const ctrVal = (d, k) => ((gDay(d) || {}).c || {})[k] || 0;
+  const isWkn = (d) => { const w = parseYmd(d).getDay(); return w >= 1 && w <= 4; };
+  const ctrName = (ct) => ct.n.replace(/\s*\(.*\)/, "");
+  function statDays(c, d0, n) { const t = todayS(), out = []; for (let i = 0; i < n; i++) { const d = addDaysS(d0, i); if (d >= c.start && d <= c.end && d <= t) out.push(d); } return out; }
+  const statList = (c) => c.habits.map((h) => ({ h })).concat((c.counters || []).map((ct) => ({ ct })));
+  const statKind = (s) => s.h ? "habit" : s.ct.weeknightMax != null ? "wkn" : s.ct.good === "more" ? "more" : (s.ct.max != null || (s.ct.limits || []).length) ? "limit" : "count";
+  // one stat over the first n days of the week starting d0
+  function statOf(c, s, d0, n) {
+    const days = statDays(c, d0, n), logged = days.filter((d) => gLogged(c, d)), k = statKind(s);
+    if (k === "habit") return { v: days.filter((d) => habitOn(d, s.h)).length, of: days.length };
+    const tot = logged.reduce((a, d) => a + ctrVal(d, s.ct.k), 0);
+    if (k === "wkn") { const wn = logged.filter(isWkn); return { v: wn.filter((d) => ctrVal(d, s.ct.k) <= s.ct.weeknightMax).length, of: wn.length, tot, wkend: logged.filter((d) => !isWkn(d)).reduce((a, d) => a + ctrVal(d, s.ct.k), 0) }; }
+    const tg = logged.filter((d) => ctrTarget(s.ct, d).max != null);
+    return { v: tot, of: logged.length, hit: tg.filter((d) => ctrVal(d, s.ct.k) <= ctrTarget(s.ct, d).max).length, tdays: tg.length };
+  }
+  const higherBetter = (k) => k === "habit" || k === "wkn" || k === "more";
+  function statRow(c, s, d0, trend) {
+    const t = todayS(), n = Math.max(0, Math.min(7, daysBetween(d0, t) + 1)), k = statKind(s), cur = statOf(c, s, d0, n || 7), prev = n ? statOf(c, s, addDaysS(d0, -7), n) : null;
+    const H = c.habits.length, pctT = gGood(c) / H;
+    let name, val, unit = "", sub, cls = "";
+    if (k === "habit") { name = s.h.t; val = cur.v; unit = "/" + cur.of; sub = cur.of ? `days, of ${cur.of} so far` : "no days yet"; cls = cur.of ? (cur.v / cur.of >= pctT ? "ok" : "bad") : ""; }
+    else if (k === "wkn") { name = ctrName(s.ct); val = cur.v; unit = "/" + cur.of; sub = `Mon–Thu nights on target · weekend ${cur.wkend}`; cls = cur.of ? (cur.v === cur.of ? "ok" : "bad") : ""; }
+    else if (k === "limit") { const tg = ctrTarget(s.ct, n ? addDaysS(d0, n - 1) : d0); name = ctrName(s.ct); val = cur.v; sub = cur.tdays ? `On target ${cur.hit}/${cur.tdays} days · ${tg.max === 0 ? "aim for 0" : tg.max != null ? tg.max + " or fewer a day" : ""}` : "nothing logged yet"; cls = cur.tdays ? (cur.hit === cur.tdays ? "ok" : "bad") : ""; }
+    else if (k === "more") { name = ctrName(s.ct); val = cur.v; sub = cur.of ? (cur.v / cur.of).toFixed(1) + " a day" : "nothing logged yet"; cls = cur.of && cur.v >= cur.of ? "ok" : ""; }
+    else { name = ctrName(s.ct); val = cur.v; sub = s.ct.hint || "total"; }
+    let delta = "";
+    if (prev && prev.of) { const miss = (r) => r.of - r.v, dv = k === "wkn" ? miss(cur) - miss(prev) : cur.v - prev.v, better = k === "wkn" ? dv < 0 : higherBetter(k) ? dv > 0 : dv < 0;
+      delta = `<span class="ws-d ${dv === 0 ? "eq" : better ? "up" : "dn"}" title="Compared with the same days last week">${dv === 0 ? "same" : (dv > 0 ? "▲ " : "▼ ") + Math.abs(dv)}<small>${k === "wkn" ? "nights over" : "vs last wk"}</small></span>`; }
+    else delta = `<span class="ws-d eq">–<small>vs last wk</small></span>`;
+    let bars = "";
+    if (trend) {
+      const wk = []; for (let i = 7; i >= 0; i--) { const ws = addDaysS(d0, -7 * i), r = statOf(c, s, ws, 7); if (r.of || wk.length) wk.push({ v: r.of ? r.v : null, ws }); }
+      const mx = Math.max(1, ...wk.map((w) => w.v || 0)), bw = 100 / 8;
+      bars = `<svg class="ws-tr" viewBox="0 0 100 30" preserveAspectRatio="none" role="img" aria-label="${esc(name)}, last ${wk.length} weeks: ${wk.map((w) => w.v == null ? "none" : w.v).join(", ")}">${wk.map((w, i) => { const h = w.v ? Math.max(3, (w.v / mx) * 28) : 1.5; return `<rect x="${(i + 8 - wk.length) * bw + 1.5}" y="${30 - h}" width="${bw - 3}" height="${h}" rx="1.5" class="${i === wk.length - 1 ? "now" : ""}"/>`; }).join("")}</svg>`;
+    }
+    return `<li class="ws-row"><div class="ws-n"><b>${esc(name)}</b><small>${esc(sub)}</small></div>${bars}<div class="ws-v ${cls}">${val}<small>${unit}</small></div>${delta}</li>`;
+  }
+  function weekStatsPanel(c, d0, trend) {
+    return panel("Week stats", trend ? "VS LAST WEEK · 8-WEEK TREND" : "VS SAME DAYS LAST WEEK", `<ul class="ws-list${trend ? "" : " compact"}">${statList(c).map((s) => statRow(c, s, d0, trend)).join("")}</ul>
+      <p class="muted small ws-note">Green is on target, red is off. The arrow compares with the same days last week (for drinks, it counts weeknights over target)${trend ? "; the bars are each week's number, newest on the right" : ""}.</p>`);
+  }
   function editDay(d, fn) {
     let r = gDay(d);
     if (!r) r = db.add({ kind: "gday", date: d, h: {}, c: {}, note: "" });
@@ -1328,11 +1371,13 @@
     const wa = gWeekAvg(c, sun);
     const nav = `<div class="g-daynav"><button class="btn" data-act="g-day" data-n="-7" aria-label="Previous week">‹</button><button class="btn" data-act="g-day" data-n="0">This week</button><button class="btn" data-act="g-day" data-n="7" aria-label="Next week">›</button></div>`;
     return gHead(c, "Week of " + fmtShort(sun)) +
-      `<section class="kpis span-all g-kpis">${kp4("Average", wa == null ? "–" : wa.toFixed(1), "/" + H, "habit score", wa != null && wa >= good ? "var(--good)" : "var(--c1)")}${c.habits.slice(0, 3).map((h, k) => kp4(h.short || h.t, per[k], "/7", "days", "var(--c" + (k + 2) + ")")).join("")}</section>` +
+      `<section class="kpis span-all g-kpis">${kp4("Average", wa == null ? "–" : wa.toFixed(1), "/" + H, "habit score", wa != null && wa >= good ? "var(--good)" : "var(--c1)")}${(() => { const tc = (c.counters || []).filter((ct) => ["wkn", "limit"].includes(statKind({ ct }))).sort((a, b) => (statKind({ ct: b }) === "wkn") - (statKind({ ct: a }) === "wkn")).slice(0, 2), hs = c.habits.slice(0, 3 - tc.length);
+        return hs.map((h, k) => kp4(h.short || h.t, per[c.habits.indexOf(h)], "/7", "days", "var(--c" + (k + 2) + ")")).join("") + tc.map((ct) => { const r = statOf(c, { ct }, sun, 7), wk = statKind({ ct }) === "wkn", ok = wk ? r.v === r.of : r.hit === r.tdays;
+          return kp4(ctrName(ct).toUpperCase(), wk ? r.v : r.v, wk ? "/" + r.of : "", wk ? "Mon–Thu on target" : r.hit + "/" + r.tdays + " days on target", (wk ? r.of : r.tdays) ? (ok ? "var(--good)" : "var(--danger)") : "var(--c3)"); }).join(""); })()}</section>` +
       `<div class="tr-layout span-all"><div class="stack">${panel("Daily scores", "TAP A DAY TO OPEN IT", nav + `<svg class="chart-svg g-week" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Habit score each day this week">${bars}</svg>`)}
         ${panel("Habits this week", "", `<ul class="g-tally">${c.habits.map((h, k) => `<li><span>${esc(h.t)}</span><span class="g-dots">${[0, 1, 2, 3, 4, 5, 6].map((i) => { const d = addDaysS(sun, i); return `<i class="${d > t || d < c.start ? "fut" : habitOn(d, h) ? "on" : ""}"></i>`; }).join("")}</span><b>${per[k]}/7</b></li>`).join("")}</ul>`)}
-        ${(c.counters || []).length ? panel("Counters this week", "", `<ul class="g-tally">${c.counters.map((ct, k) => `<li><span>${esc(ct.n)}</span><b>${sums[k]}</b></li>`).join("")}</ul>`) : ""}</div>
-       <div class="stack">${panel("One win, one miss, one fix", "SUNDAY · 15 MIN", `<div class="g-review">
+</div>
+       <div class="stack">${weekStatsPanel(c, sun, true)}${panel("One win, one miss, one fix", "SUNDAY · 15 MIN", `<div class="g-review">
          <label class="flabel col" for="gw-win">Win · what went right this week?<textarea class="field" id="gw-win" data-gw="win" rows="3">${esc(w.win || "")}</textarea></label>
          <label class="flabel col" for="gw-miss">Miss · where did the old pattern show up?<textarea class="field" id="gw-miss" data-gw="miss" rows="3">${esc(w.miss || "")}</textarea></label>
          <label class="flabel col" for="gw-fix">Fix for next week · one specific change, not a new goal<textarea class="field" id="gw-fix" data-gw="fix" rows="3">${esc(w.fix || "")}</textarea></label></div>`)}</div></div>`;
@@ -1454,6 +1499,7 @@
     if (act === "g-inc" || act === "g-dec") { editDay(gSelD(c), (r) => { r.c[b.dataset.k] = Math.max(0, (r.c[b.dataset.k] || 0) + (act === "g-inc" ? 1 : -1)); }); return true; }
     if (act === "g-day") { const n = +b.dataset.n; gSel = n === 0 ? null : gClamp(c, addDaysS(gSelD(c), n)); if (gSel === todayS()) gSel = null; render(); return true; }
     if (act === "g-open") { gSel = b.dataset.d === todayS() ? null : b.dataset.d; gView = "today"; store.set("cc-goal-view", gView); if (view !== "goals") location.hash = "#goals"; else render(); window.scrollTo(0, 0); return true; }
+    if (act === "g-weekview") { const d = b.dataset.d > todayS() ? todayS() : b.dataset.d; gSel = d === todayS() ? null : gClamp(c, d); gView = "week"; store.set("cc-goal-view", gView); if (view !== "goals") location.hash = "#goals"; else render(); window.scrollTo(0, 0); return true; }
     if (act === "g-task") { const id = b.dataset.id; upsert("gtask", "tid", id, { done: !taskDone(id) }); return true; }
     if (act === "g-export") { const blob = new Blob([JSON.stringify(c, null, 1)], { type: "application/json" }), a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = (c.name || "goals").toLowerCase().replace(/\W+/g, "-") + "-setup.json"; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); return true; }
     if (act === "g-reset") { if (b.dataset.armed) { db.meta("goalsConfig", null); toast("Setup removed. Your logged days are kept."); } else { b.dataset.armed = "1"; b.textContent = "Tap again to replace"; } return true; }
@@ -1789,7 +1835,7 @@
         ${panel("Completed", done.length + " DONE", weekChart(perDay, mon) + `<div style="margin-top:10px">${list(done.slice(0, 12), "Nothing checked off this week.")}</div>${done.length > 12 ? `<p class="muted small">+${done.length - 12} more</p>` : ""}`)}
         ${topPanel(mon, "This week's top 3")}
         ${panel("Meetings", ms.length + " THIS WEEK", ms.length ? `<ul class="w-meets">${ms.sort(sortMeet).map((m) => `<li><span class="t">${esc(dayName(m.date))}</span><button class="linkish" data-act="medit" data-id="${esc(m.id)}">${esc(m.title)}</button>${String(m.notes || "").trim() || mEnd(m) > now() ? "" : '<span class="pill wait">No notes</span>'}</li>`).join("")}</ul>` : `<div class="empty">No meetings this week.</div>`)}
-        ${g && gAvg != null ? panel(g.name || "Goals", "HABIT AVERAGE", `<p class="w-big">${gAvg.toFixed(1)}<small> / ${g.habits.length}</small></p><a class="btn block" href="#goals">Open the ${esc(g.name || "goals")} week review</a>`) : ""}
+        ${g && gAvg != null ? panel(g.name || "Goals", "THIS WEEK", `<p class="w-big">${gAvg.toFixed(1)}<small> / ${g.habits.length} habit average</small></p><ul class="ws-list compact">${statList(g).map((s) => statRow(g, s, mon, false)).join("")}</ul><button type="button" class="btn block" data-act="g-weekview" data-d="${mon}">Open the ${esc(g.name || "goals")} week</button>`) : ""}
       </div></div></div>`;
   }
   function wInput(el) {

@@ -1043,3 +1043,10 @@ html[data-bg] .notice{background:color-mix(in srgb,var(--bg) 60%,transparent);ba
 .cf-evs .t small{display:block;color:var(--muted);font-size:11px}
 .cf-evs li>div{display:grid;gap:1px;min-width:0}
 .cf-evs b{overflow-wrap:anywhere;font-weight:600}
+
+/* ---------- After hours (to-dos you can do at home at night) ---------- */
+.pill.night{display:inline-flex;align-items:center;gap:4px;background:rgba(143,179,255,.13);color:#a9c3ff}
+.pill.night svg,.fchip svg,.btn.toggle.night svg{width:13px;height:13px;fill:currentColor;stroke:none}
+.btn.toggle.night[aria-pressed="true"]{background:rgba(143,179,255,.18);border-color:#8fb3ff;color:#cfdcff}
+.tn-hint{margin:0 0 10px;line-height:1.45}
+.h-tonight{border-color:rgba(143,179,255,.45)}

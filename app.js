@@ -302,7 +302,8 @@
         `<li><button type="button" class="linkish" data-act="proj-open" data-name="${esc(p.name)}"><b>${esc(p.name)}</b><span class="${n ? "" : "bad"}">${n ? "Next: " + esc(n.title) : "No next step. Add one."}</span></button></li>`).join("")}</ul>${rows.length > 6 ? `<button type="button" class="p-link linkbtn" data-act="td-mode" data-m="projects">All ${rows.length} projects</button>` : ""}`);
     })();
     // Order follows the day: act now → do today → how I'm trending → the world → extras
-    return `<div class="grid home-grid">${hero}${kpis}${alerts}${meeting}${topPanel(mondayOfS(t))}${projPanel}${workout}${goals}${readingHomePanel(t)}${goalsBarsPanel(t)}${balance}${health}${chart}${renderMarkets()}</div>`;
+    const tonightP = tonightPanel(t);
+    return `<div class="grid home-grid">${hero}${kpis}${alerts}${now().getHours() >= 16 ? tonightP : ""}${meeting}${topPanel(mondayOfS(t))}${projPanel}${workout}${goals}${readingHomePanel(t)}${goalsBarsPanel(t)}${balance}${health}${chart}${renderMarkets()}</div>`;
   }
 
 
@@ -355,6 +356,10 @@
     if (i.planDay === t) return `<span class="pill plan">Do today</span>`;
     return `<span class="pill plan">Do ${i.planDay <= addDaysS(t, 6) ? dayName(i.planDay) : fmtShort(i.planDay)}</span>`;
   }
+  const MOON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>';
+  const isAfter = (i) => !!i.after;
+  const tonightList = () => todos().filter(inScope).filter((i) => isOpen(i) && isAfter(i) && !i.waitingOn);
+  const tonightNow = (i) => { const t = todayS(); return (i.planDay && i.planDay <= t) || (i.due && i.due <= t); };
   const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
   const NOTE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 9h8M8 13h8M8 17h5"/></svg>';
 
@@ -364,6 +369,7 @@
     const meta = [
       i.priority === "high" && !done ? '<span class="pill hi">High</span>' : "",
       i.waitingOn && !done ? `<span class="pill wait">Waiting on ${esc(i.waitingOn)}</span>` : "",
+      isAfter(i) && !done ? `<span class="pill night">${MOON}After hours</span>` : "",
       done ? "" : dueLabel(i),
       planLabel(i),
       i.project ? `<span class="chip proj">${esc(i.project)}</span>` : "",
@@ -391,6 +397,7 @@
       today: open.filter(isToday).length,
       upcoming: open.filter((i) => !isToday(i) && (i.due || i.planDay)).length,
       waiting: open.filter((i) => i.waitingOn).length,
+      tonight: open.filter((i) => isAfter(i) && !i.waitingOn).length,
       all: open.length,
       done: all.filter((i) => !isOpen(i)).length,
     };
@@ -403,6 +410,10 @@
       body = group("Tomorrow", up.filter((i) => (i.due || i.planDay) === addDaysS(t, 1))) +
         group("Next 7 days", up.filter((i) => { const d = i.due || i.planDay; return d > addDaysS(t, 1) && d <= addDaysS(t, 7); })) +
         group("Later", up.filter((i) => (i.due || i.planDay) > addDaysS(t, 7)));
+    } else if (todoFilter === "tonight") {
+      const nt = open.filter((i) => isAfter(i) && !i.waitingOn);
+      body = `<p class="muted small tn-hint">Work you can do at home after hours. Tag a to-do <b>After hours</b> when you edit it, or end a quick add with <b>#tonight</b> (does it tonight) or <b>#afterhours</b>.</p>` +
+        group("Overdue", nt.filter(isOverdue), "over") + group("Tonight", nt.filter((i) => tonightNow(i) && !isOverdue(i))) + group("Any night", nt.filter((i) => !tonightNow(i)));
     } else if (todoFilter === "waiting") {
       body = group("Waiting on someone", open.filter((i) => i.waitingOn), "wait");
     } else if (todoFilter === "all") {
@@ -413,7 +424,7 @@
       body = group("Finished", done, "fin");
     }
     if (!body) {
-      const msg = { today: todos().length ? "Nothing due today. Clear deck." : "No to-dos yet. Type one above or tap +.", upcoming: "Nothing scheduled ahead.", waiting: "You're not waiting on anyone.", all: "No open to-dos.", done: "Nothing finished yet." }[todoFilter];
+      const msg = { today: todos().length ? "Nothing due today. Clear deck." : "No to-dos yet. Type one above or tap +.", upcoming: "Nothing scheduled ahead.", tonight: "No after-hours to-dos. Open a to-do and tap After hours, or add one here with #afterhours.", waiting: "You're not waiting on anyone.", all: "No open to-dos.", done: "Nothing finished yet." }[todoFilter];
       body = `<div class="empty">${msg}</div>`;
     }
     const fchip = (id, label) => `<button type="button" class="fchip" data-act="tfilter" data-f="${id}" aria-pressed="${todoFilter === id}">${label}<span class="n">${counts[id]}</span></button>`;
@@ -425,10 +436,19 @@
         <input id="qa-text" class="field" placeholder="Add a to-do and press Enter" enterkeyhint="done">
         <button class="btn primary" type="submit" aria-label="Add">Add</button>
       </form>
-      <div class="filters" role="group" aria-label="Show">${fchip("today", "Today")}${fchip("upcoming", "Upcoming")}${fchip("waiting", "Waiting")}${fchip("all", "All open")}${fchip("done", "Done")}</div>
+      <div class="filters" role="group" aria-label="Show">${fchip("today", "Today")}${fchip("upcoming", "Upcoming")}${fchip("tonight", MOON + "Tonight")}${fchip("waiting", "Waiting")}${fchip("all", "All open")}${fchip("done", "Done")}</div>
       ${projs.length ? `<div class="proj-filter"><label for="proj-filter">Project</label><select id="proj-filter" class="field small"><option value="">All projects</option>${projs.map((p) => `<option${p === projFilter ? " selected" : ""}>${esc(p)}</option>`).join("")}</select></div>` : ""}
       ${body}
     </section>`;
+  }
+  // Home, from 4 pm: the after-hours list, tonight's first
+  function tonightPanel(t) {
+    const all = tonightList(); if (!all.length) return "";
+    const first = all.filter(tonightNow).sort(sortTodos), rest = all.filter((i) => !tonightNow(i)).sort((a, b) => (b.priority === "high") - (a.priority === "high") || sortTodos(a, b));
+    const show = first.concat(rest).slice(0, 5);
+    return panel("Tonight", first.length ? first.length + " PLANNED" : all.length + " AFTER HOURS", `<ul class="todo-list">${show.map((i) => todoRow(i, { noStar: true })).join("")}</ul>
+      <p class="muted small" style="margin:8px 0 0">${first.length ? "Planned for tonight first." : "Nothing planned for tonight. Pick one, or take the night off."}</p>
+      <button type="button" class="btn block" data-act="tfilter" data-f="tonight" data-go="1">All after-hours to-dos${all.length > show.length ? " (" + all.length + ")" : ""}</button>`, "h-tonight");
   }
   function scopeSeg() {
     const b = (id, label) => `<button type="button" data-act="scope" data-s="${id}" aria-pressed="${scope === id}">${label}</button>`;
@@ -451,10 +471,15 @@
   }
   function quickAdd(title) {
     title = title.trim(); if (!title) return;
+    // #tonight = after hours, tonight · #afterhours / #evening / #night = after hours, any night
+    let after = todoFilter === "tonight", tonight = false;
+    title = title.replace(/(^|\s)#(tonight|afterhours|after-hours|evening|night)\b/gi, (m, sp, tag) => { after = true; if (/^tonight$/i.test(tag)) tonight = true; return " "; }).replace(/\s+/g, " ").trim();
+    if (!title) return;
     const fields = { title, status: "open", priority: "normal", area: scope !== "all" ? scope : lastArea, project: projFilter || "" };
-    if (todoFilter === "today") fields.planDay = todayS();
+    if (after) fields.after = true;
+    if (todoFilter === "today" || tonight) fields.planDay = todayS();
     db.add(fields);
-    toast(todoFilter === "today" ? "Added to today" : "Added");
+    toast(tonight ? "Added for tonight" : after ? "Added as after hours" : todoFilter === "today" ? "Added to today" : "Added");
   }
 
   /* ---------- editor sheet (new or edit) ---------- */
@@ -490,7 +515,8 @@
         <textarea id="sf-title" class="field title-in" rows="2" placeholder="What needs doing?">${esc(st.title)}</textarea>
         <div class="frow"><span class="flabel">Area</span><div class="seg">${Object.keys(AREAS).map((a) => `<button type="button" data-sf="area" data-v="${a}" aria-pressed="${(st.area || "work") === a}">${AREAS[a]}</button>`).join("")}</div>
           <button type="button" class="btn toggle hi" data-sf="priority" data-v="${st.priority === "high" ? "normal" : "high"}" aria-pressed="${st.priority === "high"}">High</button>
-          <button type="button" class="btn toggle" data-sf="top3" data-v="${starOn ? "" : t}" aria-pressed="${starOn}">${STAR} Top 3</button></div>
+          <button type="button" class="btn toggle" data-sf="top3" data-v="${starOn ? "" : t}" aria-pressed="${starOn}">${STAR} Top 3</button>
+          <button type="button" class="btn toggle night" data-sf="after" data-v="${st.after ? "" : "1"}" aria-pressed="${!!st.after}">${MOON} After hours</button></div>
         ${chipRow("planDay", "Do on", planOpts)}
         ${chipRow("due", st.waitingOn ? "Follow up" : "Due", dueOpts)}
         <div class="frow two">
@@ -531,7 +557,7 @@
       toast("Top 3 is full, so it wasn't starred."); st.top3 = null;
     }
     const fields = { title, notes: st.notes, area: st.area || "work", project: st.project, due: st.due || null, planDay: st.planDay || null,
-      priority: st.priority || "normal", waitingOn: st.waitingOn, discussWith: st.discussWith || "", top3: st.top3 || null };
+      priority: st.priority || "normal", waitingOn: st.waitingOn, discussWith: st.discussWith || "", top3: st.top3 || null, after: !!st.after };
     if (fields.top3 && !(st.id && (db.get(st.id) || {}).top3At)) fields.top3At = new Date().toISOString();
     lastArea = fields.area; store.set("cc-last-area", lastArea);
     if (st.id) { db.update(st.id, fields); toast("Saved"); }
@@ -2300,7 +2326,7 @@
     if (act === "toggle") toggleDone(id);
     else if (act === "star") toggleStar(id);
     else if (act === "edit") openEditor(id);
-    else if (act === "tfilter") { todoFilter = b.dataset.f; store.set("cc-todo-filter", todoFilter); render(); }
+    else if (act === "tfilter") { todoFilter = b.dataset.f; store.set("cc-todo-filter", todoFilter); if (b.dataset.go) { todoMode = "list"; store.set("cc-todo-mode", "list"); if (location.hash !== "#todos") { location.hash = "#todos"; window.scrollTo(0, 0); return; } } render(); }
     else if (act === "scope") { scope = b.dataset.s; store.set("cc-scope", scope); render(); }
     else if (act === "new") openEditor(null);
     else if (act === "go-todos") location.hash = "#todos";

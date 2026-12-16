@@ -209,7 +209,7 @@
     const pastDue = allT.filter(isOverdue).length;
     const missedPlan = allT.filter((i) => isOpen(i) && !isOverdue(i) && i.planDay && i.planDay < t).length;
     const overdue = pastDue + missedPlan;
-    const todayMeets = meetings().filter((m) => m.date === t).sort(sortMeet);
+    const todayMeets = meetings().filter((m) => m.date === t).concat(evMeets(t, t)).sort(sortMeet);
     const overdueSub = !overdue ? "all clear" : pastDue && missedPlan ? `${pastDue} due · ${missedPlan} planned` : missedPlan ? "missed plan day" : "needs action";
     const hero = `<section class="panel core-hero span-all">
       <button type="button" class="core-voice-btn" data-act="voice" aria-label="Change CORE's voice">VOICE</button>
@@ -245,11 +245,11 @@
     let meetBody;
     if (next) {
       meetBody = `<div class="meet-time">${countdown(next, d)}</div>
-        <button class="meet-name linkish" data-act="medit" data-id="${esc(next.id)}">${esc(next.title)}</button>
+        <button class="meet-name linkish" ${meetAttr(next)}>${esc(next.title)}</button>
         <div class="meet-meta">${[mWhen(next), next.time ? (Number(next.mins) || 30) + " min" : "", next.where, whoList(next).length ? whoList(next).length + " attendee" + (whoList(next).length === 1 ? "" : "s") : ""].filter(Boolean).map(esc).join(" · ")}</div>
-        ${upcoming.length > 1 ? `<ul class="later">${upcoming.slice(1).map((m) => `<li><span class="t">${esc(mWhen(m))}</span><button class="linkish" data-act="medit" data-id="${esc(m.id)}">${esc(m.title)}</button></li>`).join("")}</ul>` : ""}`;
+        ${upcoming.length > 1 ? `<ul class="later">${upcoming.slice(1).map((m) => `<li><span class="t">${esc(mWhen(m))}</span><button class="linkish" ${meetAttr(m)}>${esc(m.title)}</button></li>`).join("")}</ul>` : ""}`;
     } else {
-      const later = meetings().filter((m) => m.date > t).sort(sortMeet)[0];
+      const later = meetings().filter((m) => m.date > t).concat(evMeets(addDaysS(t, 1), addDaysS(t, 14))).sort(sortMeet)[0];
       meetBody = `<div class="meet-time">CLEAR</div><div class="meet-meta">${todayMeets.length ? "No more meetings today." : "No meetings today."}${later ? ` Next: ${esc(dayLabel(later.date))}${later.time ? " " + esc(fmtTime(mStart(later))) : ""}, ${esc(later.title)}.` : ""}</div>
         <button class="btn block" data-act="mnew">Add a meeting</button>`;
     }
@@ -1834,8 +1834,18 @@
 
   /* ---------- CALENDAR (from the Field Book): a month of to-dos, meetings, workouts and goal check-ins ---------- */
   let calMonth = todayS().slice(0, 8) + "01", calSel = null;
-  const CAL_ORDER = { over: 0, mtg: 1, plan: 2, due: 3, follow: 4, gym: 5, goal: 6 };
-  const CAL_LBL = { plan: "Planned", due: "Due", over: "Overdue", follow: "Follow-up", mtg: "Meeting", gym: "Workout", goal: "Check-in" };
+  const CAL_ORDER = { over: 0, mtg: 1, event: 1, plan: 2, due: 3, follow: 4, gym: 5, goal: 6 };
+  const CAL_LBL = { plan: "Planned", due: "Due", over: "Overdue", follow: "Follow-up", mtg: "Meeting", event: "Calendar", gym: "Workout", goal: "Check-in" };
+  // timed events from calendar files, shaped like meetings (for Home's "Next meeting")
+  function evMeets(from, to) {
+    const have = new Set(meetings().map((x) => x.date + "|" + nk(x.title))), out = [];
+    calFiles().filter(inScope).forEach((f) => (f.events || []).forEach((e, k) => { if (!e.ad && e.t && e.d >= from && e.d <= to && !have.has(e.d + "|" + nk(e.title))) out.push({ id: "", ev: { fid: f.id, k }, title: e.title, date: e.d, time: e.t, mins: e.m || 30, where: e.where || "", who: "" }); }));
+    return out;
+  }
+  const meetAttr = (m) => m.ev ? `data-act="cal-notes" data-fid="${esc(m.ev.fid)}" data-k="${m.ev.k}"` : `data-act="medit" data-id="${esc(m.id)}"`;
+  const calFiles = () => db.all().filter((i) => i.kind === "calfile" && !i.deleted).sort((a, b) => a.name.localeCompare(b.name));
+  const evTime = (e) => { if (e.ad || !e.t) return "All day"; const [h, m] = e.t.split(":").map(Number), d = new Date(2000, 0, 1, h, m); return fmtTime(d); };
+  const evShort = (e) => e.ad || !e.t ? "" : evTime(e).replace(":00", "").replace(" ", "").toLowerCase() + " ";
   function calEntries(from, to) {
     const m = {}, t = todayS(), add = (d, i, type, label) => { if (d && d >= from && d <= to) (m[d] = m[d] || []).push({ i, type, label: label || i.title || "Untitled" }); };
     todos().filter(inScope).filter(isOpen).forEach((i) => {
@@ -1846,6 +1856,9 @@
     meetings().filter(inScope).forEach((mt) => add(mt.date, mt, "mtg", (mt.time ? fmtTime(mStart(mt)).replace(":00", "").replace(" ", "").toLowerCase() + " " : "") + mt.title));
     workouts().filter((w) => w.done).forEach((w) => add(w.date, w, "gym", (PLAN[w.day] || {}).name || "Workout"));
     const c = GC(); if (c) (c.gates || []).forEach((g) => add(g, { id: "", title: "" }, "goal", (c.name || "Goals") + " check-in"));
+    // events from imported calendar files (hidden when you've made a CORE meeting for them)
+    const have = new Set(meetings().map((x) => x.date + "|" + nk(x.title)));
+    calFiles().filter(inScope).forEach((f) => (f.events || []).forEach((e, k) => { if (!have.has(e.d + "|" + nk(e.title))) add(e.d, Object.assign({ fid: f.id, k, file: f.name, time: e.t }, e), "event", evShort(e) + e.title); }));
     Object.values(m).forEach((l) => l.sort((a, b) => (CAL_ORDER[a.type] - CAL_ORDER[b.type]) || ((a.i.time || "") < (b.i.time || "") ? -1 : 1)));
     return m;
   }
@@ -1862,13 +1875,43 @@
     const title = parseYmd(first).toLocaleDateString("en-US", { month: "long", year: "numeric" });
     const nav = `<button class="btn" data-act="cal-m" data-d="-1" aria-label="Previous month">‹</button>${first === t.slice(0, 8) + "01" && calSel === t ? "" : '<button class="btn" data-act="cal-m" data-d="0">Today</button>'}<button class="btn" data-act="cal-m" data-d="1" aria-label="Next month">›</button>`;
     return `<div class="grid">${weekHead(esc(title), nav)}
-      <section class="panel span-all cal-wrap"><div class="cal-legend">${["over", "due", "plan", "follow", "mtg", "gym", "goal"].map((k) => `<span><i class="dot c-${k}"></i>${CAL_LBL[k]}</span>`).join("")}</div>
+      <section class="panel span-all cal-wrap"><div class="cal-legend">${["over", "due", "plan", "follow", "mtg", "event", "gym", "goal"].filter((k) => k !== "event" || calFiles().length).map((k) => `<span><i class="dot c-${k}"></i>${CAL_LBL[k]}</span>`).join("")}</div>
         <div class="cal" role="grid" aria-label="${esc(title)}">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((x) => `<div class="dow">${x}</div>`).join("")}${cells}</div></section>
-      ${calDayPanel(calSel, m[calSel] || [])}</div>`;
+      ${calDayPanel(calSel, m[calSel] || [])}${calFilesPanel()}</div>`;
+  }
+  const fmtLong = (s) => s ? parseYmd(s).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "";
+  function calFilesPanel() {
+    const fs = calFiles();
+    return panel("Calendar files", fs.length ? fs.length + "" : "OUTLOOK · GOOGLE · APPLE", `${fs.length ? `<ul class="cf-list">${fs.map((f) => `<li><div><b>${esc(f.name)}</b><span class="muted small">${(f.events || []).length} events · ${esc(fmtLong(f.from))} to ${esc(fmtLong(f.to))} · added ${esc(fmtShort((f.importedAt || "").slice(0, 10)))}${scope === "all" && f.area === "personal" ? " · Personal" : ""}</span></div>
+        <button type="button" class="btn small danger" data-act="cal-rmfile" data-id="${esc(f.id)}">Remove</button></li>`).join("")}</ul>` : ""}
+      <p class="tr-p">${fs.length ? "To update a calendar, export it again and import the new file. It replaces the old copy with the same name." : "Bring in events from your work or personal calendar. Export a calendar file (.ics), then import it here. It shows on this calendar and syncs to your other devices."}</p>
+      <div class="cf-acts"><label class="btn primary" for="ics-file">Import calendar file</label><input type="file" id="ics-file" accept=".ics,text/calendar" hidden>
+        <div class="seg" role="group" aria-label="Import as">${["work", "personal"].map((k) => `<button type="button" data-act="cal-area" data-a="${k}" aria-pressed="${calArea === k}">${AREAS[k]}</button>`).join("")}</div></div>
+      <details class="cf-help"><summary>How to export a calendar file</summary><ul>
+        <li><b>Outlook on a Windows PC:</b> open Calendar, then File → Save Calendar. Click More Options, pick a date range (for example the next 6 months) and Full details, then Save.</li>
+        <li><b>Outlook on the web:</b> it can't download a file directly. Use Outlook on a PC, or ask IT for an .ics export.</li>
+        <li><b>Google Calendar (computer):</b> Settings → Import &amp; export → Export. Unzip the download and import the .ics for the calendar you want.</li>
+        <li><b>iPhone / Mac Calendar:</b> on a Mac, select the calendar in the sidebar, then File → Export → Export.</li>
+        <li>Events from 3 months back to 12 months ahead are kept. Repeating meetings are filled in.</li></ul></details>`, "span-all cf-panel");
+  }
+  let calArea = store.get("cc-cal-area") === "personal" ? "personal" : "work";
+  function importIcs(file) {
+    const fr = new FileReader();
+    fr.onload = () => {
+      const t = todayS(), from = addDaysS(t, -92), to = addDaysS(t, 366);
+      let r; try { r = window.CC_ICS.parse(String(fr.result || ""), { from, to }); } catch (e) { toast("Couldn't read that calendar file."); return; }
+      if (!r.found) { toast("That file has no calendar events in it."); return; }
+      const name = (r.calName || file.name.replace(/\.ics$/i, "") || "Calendar").trim();
+      const ex = calFiles().find((f) => nk(f.name) === nk(name)), data = { name, area: calArea, events: r.events, from, to, importedAt: new Date().toISOString() };
+      if (ex) db.update(ex.id, data); else db.add(Object.assign({ kind: "calfile" }, data));
+      toast(`${ex ? "Updated" : "Added"} ${name}: ${r.events.length} event${r.events.length === 1 ? "" : "s"} in the next year`);
+    };
+    fr.readAsText(file);
   }
   function calDayPanel(d, list) {
     const t = todayS(), by = (ty) => list.filter((e) => e.type === ty).map((e) => e.i);
     const doneOn = todos().filter(inScope).filter((i) => !isOpen(i) && i.doneAt && ymd(new Date(i.doneAt)) === d).sort((a, b) => (a.doneAt < b.doneAt ? 1 : -1));
+    const evs = list.filter((e) => e.type === "event").map((e) => e.i);
     const mt = by("mtg").sort(sortMeet), pl = by("plan").sort(sortTodos), du = by("over").concat(by("due")).sort(sortTodos), fo = by("follow").sort(sortTodos);
     const lst = (arr) => `<ul class="todo-list">${arr.map((i) => todoRow(i)).join("")}</ul>`;
     const sec = (lab, n, html, cls) => n ? panel(lab, n + "", html, cls) : "";
@@ -1878,13 +1921,14 @@
       : P ? `<p class="tr-p">${d < t ? (easy ? "Rest day" : `<b class="bad-t">Missed</b> · ${esc(P.name)}`) : `${d === t ? "Today" : "Scheduled"}: <b>${esc(P.name)}</b> <span class="muted">· ${esc(P.focus || "")}</span>`}</p>` : "";
     const c = GC(), inYear = c && d >= c.start && d <= c.end, sc = inYear && d <= t && gLogged(c, d) ? gScore(c, d) : null, gate = c && (c.gates || []).includes(d);
     const goals = inYear ? `<p class="tr-p">${gate ? `<b>${esc(c.name || "Goals")} check-in day.</b> Re-take your numbers in Scorecard.<br>` : ""}${d > t ? "" : sc == null ? '<span class="muted">No habits logged.</span>' : `Habit score <b>${sc}/${c.habits.length}</b>`} <button type="button" class="linkbtn" data-act="g-open" data-d="${d}">Open the day</button></p>` : "";
-    const none = !mt.length && !pl.length && !du.length && !fo.length && !doneOn.length;
+    const none = !mt.length && !evs.length && !pl.length && !du.length && !fo.length && !doneOn.length;
     return `<section class="panel span-all cal-day"><div class="p-head"><div><div class="tr-wk">${d === t ? "Today" : d < t ? "Past day" : "Upcoming"}</div><h2 class="tr-title">${esc(longDate(d))}</h2></div></div>
         <form class="quick-add" id="cal-form" data-d="${d}" autocomplete="off"><label class="sr" for="cal-add">New to-do due ${esc(longDate(d))}</label><input id="cal-add" class="field" placeholder="Add a to-do due this day"><button class="btn primary" type="submit">Add</button></form>
         <div class="cal-acts"><button type="button" class="btn" data-act="cal-mtg" data-d="${d}">Add a meeting this day</button></div>
         ${none && !gym && !goals ? '<div class="empty">Nothing on this day.</div>' : ""}</section>
       <div class="tr-layout span-all"><div class="stack">
         ${sec("Meetings", mt.length, `<ul class="w-meets">${mt.map((x) => `<li><span class="t">${x.time ? esc(fmtTime(mStart(x))) : "All day"}</span><button class="linkish" data-act="medit" data-id="${esc(x.id)}">${esc(x.title)}</button>${x.who ? `<span class="muted small">${esc(x.who)}</span>` : ""}</li>`).join("")}</ul>`)}
+        ${sec("From your calendar", evs.length, `<ul class="cf-evs">${evs.map((e) => `<li><span class="t">${esc(evTime(e))}${!e.ad && e.m ? `<small>${e.m} min</small>` : ""}</span><div><b>${esc(e.title)}</b>${e.where ? `<span class="muted small">${esc(e.where)}</span>` : ""}<span class="muted small">${esc(e.file)}</span></div>${e.ad ? "" : `<button type="button" class="btn small" data-act="cal-notes" data-fid="${esc(e.fid)}" data-k="${e.k}">Take notes</button>`}</li>`).join("")}</ul>`)}
         ${sec(d < t ? "Was due" : "Due", du.length, lst(du), by("over").length ? "w-alert" : "")}
         ${sec("Planned", pl.length, lst(pl))}
         ${sec("Follow-ups", fo.length, lst(fo))}
@@ -1898,6 +1942,11 @@
     if (act === "cal-day") { calSel = b.dataset.d; if (calSel.slice(0, 7) !== calMonth.slice(0, 7)) calMonth = calSel.slice(0, 8) + "01"; render(); const p = $(".cal-day"); if (p && innerWidth < 900) p.scrollIntoView({ behavior: "smooth", block: "start" }); }
     else if (act === "cal-m") { const n = +b.dataset.d; if (!n) { calSel = todayS(); calMonth = calSel.slice(0, 8) + "01"; } else { const d = parseYmd(calMonth); d.setMonth(d.getMonth() + n); calMonth = ymd(d).slice(0, 8) + "01"; calSel = calMonth.slice(0, 7) === todayS().slice(0, 7) ? todayS() : calMonth; } render(); }
     else if (act === "cal-mtg") { openMeeting(null); sheetState.date = b.dataset.d; drawSheet(true); }
+    else if (act === "cal-area") { calArea = b.dataset.a; store.set("cc-cal-area", calArea); render(); }
+    else if (act === "cal-rmfile") { if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Tap again"; return true; } db.remove(b.dataset.id); toast("Calendar file removed"); }
+    else if (act === "cal-notes") { const f = db.get(b.dataset.fid), e = f && (f.events || [])[+b.dataset.k]; if (!e) return true;
+      const mt = db.add({ kind: "meeting", title: e.title, date: e.d, time: e.t || null, mins: e.m || 30, where: e.where || "", who: "", area: f.area || "work", project: "", agenda: "", notes: "", actions: {} });
+      openMeeting(mt.id); }
     else return false;
     return true;
   }
@@ -2297,6 +2346,7 @@
   $("#view").addEventListener("change", (e) => {
     if (e.target.id === "proj-filter") { projFilter = e.target.value; render(); }
     if (e.target.id === "note-proj") { noteProj = e.target.value; render(); }
+    if (e.target.id === "ics-file" && e.target.files && e.target.files[0]) { importIcs(e.target.files[0]); e.target.value = ""; }
     if (e.target.id === "pe-name") renameProj(e.target.dataset.old, e.target.value);
     if (e.target.dataset && e.target.dataset.rpage) { const bk = db.get(e.target.dataset.rpage); if (bk) setPage(bk, e.target.value); }
     if (e.target.dataset && e.target.dataset.rtake) { const bk = db.get(e.target.dataset.rtake); if (bk) quietly(() => db.update(bk.id, { takeaways: e.target.value })); }

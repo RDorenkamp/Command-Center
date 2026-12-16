@@ -143,7 +143,9 @@
     async sendCode(email) {
       email = String(email || "").trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("That email doesn't look right.");
-      await call("/auth/v1/otp", { method: "POST", body: { email, create_user: true } });
+      // Tell Supabase exactly where to send a tapped link back to: this app's own address
+      const back = location.origin + location.pathname.replace(/[^/]*$/, "");
+      await call("/auth/v1/otp?redirect_to=" + encodeURIComponent(back), { method: "POST", body: { email, create_user: true } });
       set({ pendingEmail: email, error: "" });
     },
     async verify(code) {

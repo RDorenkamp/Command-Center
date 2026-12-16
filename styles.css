@@ -994,3 +994,34 @@ html[data-bg] .notice{background:color-mix(in srgb,var(--bg) 60%,transparent);ba
 .n-meta{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
 .n-meta .flabel{flex:1 1 220px}
 .ne-body{min-height:55vh;resize:vertical;font-size:16px;line-height:1.55;white-space:pre-wrap}
+
+/* ---------- Calendar (Week → Calendar) ---------- */
+.cal-legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--muted);margin-bottom:10px}
+.cal-legend .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.cal .dow{background:rgba(0,0,0,.35);padding:6px 8px;font-family:var(--f-mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.calcell{all:unset;box-sizing:border-box;cursor:pointer;background:color-mix(in srgb,var(--panel-solid,#120c08) 85%,transparent);min-height:108px;padding:6px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.calcell:hover{background:rgba(var(--accent-rgb),.08)}
+.calcell:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.calcell.out{opacity:.45}
+.calcell.sel{box-shadow:inset 0 0 0 2px var(--accent)}
+.cnum{font-family:var(--f-mono);font-size:12.5px;color:var(--muted);align-self:flex-start;line-height:20px;padding:0 6px;border-radius:10px}
+.calcell.today .cnum{background:var(--accent);color:var(--bg);font-weight:700;box-shadow:0 0 10px rgba(var(--accent-rgb),.6)}
+.cchips{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cchip{font-size:11.5px;line-height:17px;padding:0 5px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;border-left:2px solid currentColor;background:rgba(255,255,255,.04)}
+.cmore{font-size:11px;color:var(--muted);font-family:var(--f-mono)}
+.c-over{color:var(--danger)} .c-due{color:var(--accent)} .c-plan{color:var(--good)} .c-follow{color:var(--warn)}
+.c-mtg{color:var(--c2)} .c-gym{color:var(--c5)} .c-goal{color:var(--text)}
+.dot.c-over{background:var(--danger)} .dot.c-due{background:var(--accent)} .dot.c-plan{background:var(--good)} .dot.c-follow{background:var(--warn)}
+.dot.c-mtg{background:var(--c2)} .dot.c-gym{background:var(--c5)} .dot.c-goal{background:var(--text)}
+.cal-day .quick-add{margin-top:10px}
+.cal-acts{margin-top:8px}
+.ok-t{color:var(--good)} .bad-t{color:var(--danger)}
+@media (max-width:640px){
+  .calcell{min-height:56px;padding:4px 3px;align-items:center}
+  .cnum{padding:0 5px}
+  .cchips{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:3px}
+  .cchip{font-size:0;width:7px;height:7px;padding:0;border:0;border-radius:50%;background:currentColor}
+  .cmore{display:none}
+  .cal .dow{padding:4px 2px;text-align:center;font-size:10px;letter-spacing:0}
+}

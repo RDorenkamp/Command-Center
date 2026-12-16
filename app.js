@@ -1806,7 +1806,7 @@
   /* =========================================================
      WEEK: plan the week + weekly review (from the Field Book)
      ========================================================= */
-  let wkView = store.get("cc-week-view") === "review" ? "review" : "plan", planOff = 0, revOff = 0;
+  let wkView = ["review", "cal"].includes(store.get("cc-week-view")) ? store.get("cc-week-view") : "plan", planOff = 0, revOff = 0;
   const weekMon = (off) => addDaysS(mondayOfS(todayS()), off * 7);
   const weekDays = (mon) => [0, 1, 2, 3, 4, 5, 6].map((n) => addDaysS(mon, n));
   function weekRange(mon) {
@@ -1825,12 +1825,82 @@
   const planRow = (i, days) => todoRow(i, { noStar: true, after: isOpen(i) ? planChips(i, days) : "" });
   function weekHead(sub, tools) {
     const tab = (k, l) => `<button type="button" class="fchip" data-act="wk-view" data-v="${k}" aria-pressed="${wkView === k}">${l}</button>`;
-    return `<section class="panel span-all tr-head"><div class="p-head"><div><div class="tr-wk">Week · ${wkView === "plan" ? "Plan" : "Review"}</div><h2 class="tr-title">${sub}</h2></div><div class="tr-tools">${tools}</div></div>
-      <div class="filters" role="group" aria-label="Week view">${tab("plan", "Plan the week")}${tab("review", "Weekly review")}</div></section>`;
+    return `<section class="panel span-all tr-head"><div class="p-head"><div><div class="tr-wk">Week · ${wkView === "plan" ? "Plan" : wkView === "cal" ? "Calendar" : "Review"}</div><h2 class="tr-title">${sub}</h2></div><div class="tr-tools">${tools}</div></div>
+      <div class="filters" role="group" aria-label="Week view">${tab("plan", "Plan the week")}${tab("review", "Weekly review")}${tab("cal", "Calendar")}</div></section>`;
   }
   const topPanel = (mon, label) => { const top = weekTop(mon); return top.length ? panel(label || "Top 3 this week", "FROM LAST REVIEW", `<ol class="w-top">${top.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>`) : ""; };
 
-  function renderWeek() { return wkView === "review" ? renderReview() : renderPlanWeek(); }
+  function renderWeek() { return wkView === "review" ? renderReview() : wkView === "cal" ? renderCalendar() : renderPlanWeek(); }
+
+  /* ---------- CALENDAR (from the Field Book): a month of to-dos, meetings, workouts and goal check-ins ---------- */
+  let calMonth = todayS().slice(0, 8) + "01", calSel = null;
+  const CAL_ORDER = { over: 0, mtg: 1, plan: 2, due: 3, follow: 4, gym: 5, goal: 6 };
+  const CAL_LBL = { plan: "Planned", due: "Due", over: "Overdue", follow: "Follow-up", mtg: "Meeting", gym: "Workout", goal: "Check-in" };
+  function calEntries(from, to) {
+    const m = {}, t = todayS(), add = (d, i, type, label) => { if (d && d >= from && d <= to) (m[d] = m[d] || []).push({ i, type, label: label || i.title || "Untitled" }); };
+    todos().filter(inScope).filter(isOpen).forEach((i) => {
+      if (i.waitingOn) { add(i.due, i, "follow", i.waitingOn + ": " + i.title); return; }
+      if (i.planDay) add(i.planDay, i, "plan");
+      if (i.due && i.due !== i.planDay) add(i.due, i, i.due < t ? "over" : "due");
+    });
+    meetings().filter(inScope).forEach((mt) => add(mt.date, mt, "mtg", (mt.time ? fmtTime(mStart(mt)).replace(":00", "").replace(" ", "").toLowerCase() + " " : "") + mt.title));
+    workouts().filter((w) => w.done).forEach((w) => add(w.date, w, "gym", (PLAN[w.day] || {}).name || "Workout"));
+    const c = GC(); if (c) (c.gates || []).forEach((g) => add(g, { id: "", title: "" }, "goal", (c.name || "Goals") + " check-in"));
+    Object.values(m).forEach((l) => l.sort((a, b) => (CAL_ORDER[a.type] - CAL_ORDER[b.type]) || ((a.i.time || "") < (b.i.time || "") ? -1 : 1)));
+    return m;
+  }
+  function renderCalendar() {
+    const t = todayS(); if (!calSel) calSel = t;
+    const first = calMonth, y = +first.slice(0, 4), mo = +first.slice(5, 7), last = ymd(new Date(y, mo, 0)), start = mondayOfS(first);
+    const rows = Math.ceil((daysBetween(start, last) + 1) / 7), end = addDaysS(start, rows * 7 - 1), m = calEntries(start, end);
+    let cells = "";
+    for (let k = 0; k < rows * 7; k++) {
+      const d = addDaysS(start, k), list = m[d] || [], out = d.slice(0, 7) !== first.slice(0, 7);
+      cells += `<button type="button" class="calcell${out ? " out" : ""}${d === t ? " today" : ""}${d === calSel ? " sel" : ""}" data-act="cal-day" data-d="${d}" aria-label="${esc(longDate(d))}${list.length ? ", " + list.length + " item" + (list.length > 1 ? "s" : "") : ""}">
+        <span class="cnum">${parseYmd(d).getDate()}</span><span class="cchips">${list.slice(0, 3).map((e) => `<span class="cchip c-${e.type}">${esc(e.label)}</span>`).join("")}${list.length > 3 ? `<span class="cmore">+${list.length - 3}</span>` : ""}</span></button>`;
+    }
+    const title = parseYmd(first).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+    const nav = `<button class="btn" data-act="cal-m" data-d="-1" aria-label="Previous month">‹</button>${first === t.slice(0, 8) + "01" && calSel === t ? "" : '<button class="btn" data-act="cal-m" data-d="0">Today</button>'}<button class="btn" data-act="cal-m" data-d="1" aria-label="Next month">›</button>`;
+    return `<div class="grid">${weekHead(esc(title), nav)}
+      <section class="panel span-all cal-wrap"><div class="cal-legend">${["over", "due", "plan", "follow", "mtg", "gym", "goal"].map((k) => `<span><i class="dot c-${k}"></i>${CAL_LBL[k]}</span>`).join("")}</div>
+        <div class="cal" role="grid" aria-label="${esc(title)}">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((x) => `<div class="dow">${x}</div>`).join("")}${cells}</div></section>
+      ${calDayPanel(calSel, m[calSel] || [])}</div>`;
+  }
+  function calDayPanel(d, list) {
+    const t = todayS(), by = (ty) => list.filter((e) => e.type === ty).map((e) => e.i);
+    const doneOn = todos().filter(inScope).filter((i) => !isOpen(i) && i.doneAt && ymd(new Date(i.doneAt)) === d).sort((a, b) => (a.doneAt < b.doneAt ? 1 : -1));
+    const mt = by("mtg").sort(sortMeet), pl = by("plan").sort(sortTodos), du = by("over").concat(by("due")).sort(sortTodos), fo = by("follow").sort(sortTodos);
+    const lst = (arr) => `<ul class="todo-list">${arr.map((i) => todoRow(i)).join("")}</ul>`;
+    const sec = (lab, n, html, cls) => n ? panel(lab, n + "", html, cls) : "";
+    // training: what's done, or what's scheduled
+    const w = wByDate(d), dk = dayKey(d), P = PLAN[dk], easy = dk === "rest";
+    const gym = w && w.done ? `<p class="tr-p"><b class="ok-t">Done</b> · ${esc((PLAN[w.day] || {}).name || "Workout")}${w.notes ? `<br><span class="muted">${esc(w.notes)}</span>` : ""}</p>`
+      : P ? `<p class="tr-p">${d < t ? (easy ? "Rest day" : `<b class="bad-t">Missed</b> · ${esc(P.name)}`) : `${d === t ? "Today" : "Scheduled"}: <b>${esc(P.name)}</b> <span class="muted">· ${esc(P.focus || "")}</span>`}</p>` : "";
+    const c = GC(), inYear = c && d >= c.start && d <= c.end, sc = inYear && d <= t && gLogged(c, d) ? gScore(c, d) : null, gate = c && (c.gates || []).includes(d);
+    const goals = inYear ? `<p class="tr-p">${gate ? `<b>${esc(c.name || "Goals")} check-in day.</b> Re-take your numbers in Scorecard.<br>` : ""}${d > t ? "" : sc == null ? '<span class="muted">No habits logged.</span>' : `Habit score <b>${sc}/${c.habits.length}</b>`} <button type="button" class="linkbtn" data-act="g-open" data-d="${d}">Open the day</button></p>` : "";
+    const none = !mt.length && !pl.length && !du.length && !fo.length && !doneOn.length;
+    return `<section class="panel span-all cal-day"><div class="p-head"><div><div class="tr-wk">${d === t ? "Today" : d < t ? "Past day" : "Upcoming"}</div><h2 class="tr-title">${esc(longDate(d))}</h2></div></div>
+        <form class="quick-add" id="cal-form" data-d="${d}" autocomplete="off"><label class="sr" for="cal-add">New to-do due ${esc(longDate(d))}</label><input id="cal-add" class="field" placeholder="Add a to-do due this day"><button class="btn primary" type="submit">Add</button></form>
+        <div class="cal-acts"><button type="button" class="btn" data-act="cal-mtg" data-d="${d}">Add a meeting this day</button></div>
+        ${none && !gym && !goals ? '<div class="empty">Nothing on this day.</div>' : ""}</section>
+      <div class="tr-layout span-all"><div class="stack">
+        ${sec("Meetings", mt.length, `<ul class="w-meets">${mt.map((x) => `<li><span class="t">${x.time ? esc(fmtTime(mStart(x))) : "All day"}</span><button class="linkish" data-act="medit" data-id="${esc(x.id)}">${esc(x.title)}</button>${x.who ? `<span class="muted small">${esc(x.who)}</span>` : ""}</li>`).join("")}</ul>`)}
+        ${sec(d < t ? "Was due" : "Due", du.length, lst(du), by("over").length ? "w-alert" : "")}
+        ${sec("Planned", pl.length, lst(pl))}
+        ${sec("Follow-ups", fo.length, lst(fo))}
+      </div><div class="stack">
+        ${gym ? panel("Training", "", gym) : ""}
+        ${goals ? panel(c.name || "Goals", "", goals) : ""}
+        ${sec("Done this day", doneOn.length, lst(doneOn.slice(0, 20)))}
+      </div></div>`;
+  }
+  function calClick(act, b) {
+    if (act === "cal-day") { calSel = b.dataset.d; if (calSel.slice(0, 7) !== calMonth.slice(0, 7)) calMonth = calSel.slice(0, 8) + "01"; render(); const p = $(".cal-day"); if (p && innerWidth < 900) p.scrollIntoView({ behavior: "smooth", block: "start" }); }
+    else if (act === "cal-m") { const n = +b.dataset.d; if (!n) { calSel = todayS(); calMonth = calSel.slice(0, 8) + "01"; } else { const d = parseYmd(calMonth); d.setMonth(d.getMonth() + n); calMonth = ymd(d).slice(0, 8) + "01"; calSel = calMonth.slice(0, 7) === todayS().slice(0, 7) ? todayS() : calMonth; } render(); }
+    else if (act === "cal-mtg") { openMeeting(null); sheetState.date = b.dataset.d; drawSheet(true); }
+    else return false;
+    return true;
+  }
 
   function renderPlanWeek() {
     const t = todayS(), mon = weekMon(planOff), days = weekDays(mon), end = days[6];
@@ -2175,6 +2245,7 @@
     if (act.startsWith("g-") && gClick(act, b)) return;
     if ((act.startsWith("wk-") || act === "wplan") && weekClick(act, b)) return;
     if (act.startsWith("note-") && noteClick(act, b)) return;
+    if (act.startsWith("cal-") && calClick(act, b)) return;
     if ((act.startsWith("proj-") || act.startsWith("ppl-") || act === "td-mode") && ppClick(act, b)) return;
     if (act.startsWith("rd-") && readClick(act, b)) return;
     if (act === "toggle") toggleDone(id);
@@ -2217,6 +2288,8 @@
       saveProj(n, { goal: g }); projOpen = n; render(); toast("Project added. Now add its next step."); const q = $("#pq-text"); if (q) q.focus(); return; }
     if (e.target.id === "pq-form") { e.preventDefault(); const inp = $("#pq-text"), title = inp.value.trim(); if (!title) return; const pn = e.target.dataset.name, r = projRec(pn);
       db.add({ title, status: "open", priority: "normal", area: (r && r.area) || (scope !== "all" ? scope : lastArea), project: pn }); toast("Added to " + pn); const n2 = $("#pq-text"); if (n2) { n2.value = ""; n2.focus(); } return; }
+    if (e.target.id === "cal-form") { e.preventDefault(); const inp = $("#cal-add"), title = inp.value.trim(); if (!title) return; const d = e.target.dataset.d;
+      db.add({ title, status: "open", priority: "normal", area: scope !== "all" ? scope : lastArea, project: "", due: d }); toast("Added, due " + fmtShort(d)); const n2 = $("#cal-add"); if (n2) n2.focus(); return; }
     if (e.target.id === "mqa-form") { e.preventDefault(); const inp = $("#mqa-text"); quickAddMeeting(inp.value); inp.value = ""; const n = $("#mqa-text"); if (n) n.focus(); return; }
     if (e.target.id !== "qa-form") return;
     e.preventDefault(); const inp = $("#qa-text"); quickAdd(inp.value); inp.value = ""; inp.focus();

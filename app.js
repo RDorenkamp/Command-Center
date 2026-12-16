@@ -383,6 +383,7 @@
   function renderTodos() {
     if (todoMode === "projects") return renderProjectsView();
     if (todoMode === "people") return renderPeopleView();
+    if (todoMode === "notes") return renderNotesView();
     const all = todos().filter(inScope).filter((i) => !projFilter || i.project === projFilter);
     const open = all.filter(isOpen).sort(sortTodos);
     const t = todayS();
@@ -1615,7 +1616,7 @@
   /* =========================================================
      PROJECTS + PEOPLE (from the Field Book) — views inside To-dos
      ========================================================= */
-  let todoMode = ["list", "projects", "people"].includes(store.get("cc-todo-mode")) ? store.get("cc-todo-mode") : "list";
+  let todoMode = ["list", "projects", "people", "notes"].includes(store.get("cc-todo-mode")) ? store.get("cc-todo-mode") : "list";
   let projOpen = null, showHold = false, showPDone = false, showProjDone = false;
   const nk = (x) => String(x || "").trim().toLowerCase();
   const projRecs = () => db.all().filter((i) => i.kind === "project");
@@ -1653,7 +1654,7 @@
   function modeBar() {
     const b = (k, l, n) => `<button type="button" data-act="td-mode" data-m="${k}" aria-pressed="${todoMode === k}">${l}${n ? ` <span class="n">${n}</span>` : ""}</button>`;
     const st = stalledProjects().length;
-    return `<div class="seg td-mode" role="group" aria-label="To-dos view">${b("list", "List")}${b("projects", "Projects", st ? st + "!" : "")}${b("people", "People")}</div>`;
+    return `<div class="seg td-mode" role="group" aria-label="To-dos view">${b("list", "List")}${b("projects", "Projects", st ? st + "!" : "")}${b("people", "People")}${b("notes", "Notes")}</div>`;
   }
   function pcard(p) {
     const s = projStats(p.name);
@@ -1697,6 +1698,8 @@
         ${s.done.length ? panel("Done", s.done.length + "", `<button type="button" class="linkbtn" data-act="proj-showpdone">${showPDone ? "Hide" : "Show"}</button>${showPDone ? list(s.done.slice(0, 40), "") : ""}`) : ""}
       </div><div class="stack">
         ${panel("Meetings", s.meets.length + "", s.meets.length ? `<ul class="w-meets">${s.meets.slice(0, 12).map((m) => `<li><span class="t">${esc(fmtShort(m.date))}</span><button class="linkish" data-act="medit" data-id="${esc(m.id)}">${esc(m.title)}</button></li>`).join("")}</ul>` : `<div class="empty">No meetings on this project. Set its Project when you add a meeting.</div>`)}
+        ${(() => { const ns = notesAll().filter((x) => nk(x.project) === nk(p.name)).sort((a, b) => ((a.updatedAt || "") < (b.updatedAt || "") ? 1 : -1));
+          return panel("Notes", ns.length + "", (ns.length ? `<ul class="w-meets">${ns.slice(0, 12).map((x) => `<li><span class="t">${esc(fmtShort(noteDate(x)))}</span><button class="linkish" data-act="note-open" data-id="${esc(x.id)}">${esc(x.title || "Untitled")}</button></li>`).join("")}</ul>` : `<div class="empty">No notes on this project.</div>`) + `<button type="button" class="btn block" data-act="note-new" style="margin-top:10px">New note</button>`); })()}
         ${!s.mine.length && !s.waiting.length && !s.done.length && !s.meets.length && p.rec ? `<button type="button" class="btn danger block" data-act="proj-del" data-name="${esc(p.name)}">Delete empty project</button>` : ""}
       </div></div></div>`;
   }
@@ -1736,6 +1739,51 @@
     if (p.raise.length) { L.push("To raise:"); p.raise.forEach((i) => L.push("- " + i.title + (i.notes ? " (" + i.notes.split("\n")[0] + ")" : ""))); L.push(""); }
     if (p.waiting.length) { L.push("Waiting on " + p.name + ":"); p.waiting.forEach((i) => L.push("- " + i.title + (i.due ? " (follow up " + fmtShort(i.due) + ")" : ""))); }
     return L.join("\n").trim();
+  }
+  /* ---------- NOTES (from the Field Book): longer writing, optionally tied to a project ---------- */
+  let noteOpen = null, noteQ = "", noteProj = "";
+  const notesAll = () => db.all().filter((i) => i.kind === "note");
+  const noteDate = (n) => (n.updatedAt || n.createdAt || "").slice(0, 10);
+  function noteCard(n) {
+    const body = String(n.body || "").replace(/\s+/g, " ").trim();
+    return `<button type="button" class="panel ncard" data-act="note-open" data-id="${esc(n.id)}"><b>${esc(n.title || "Untitled")}</b><span class="nb">${esc(body.slice(0, 220))}${body.length > 220 ? "…" : ""}</span>
+      <span class="nm">${n.project ? `<span class="pill">${esc(n.project)}</span>` : ""}${scope === "all" && n.area === "personal" ? '<span class="pill">Personal</span>' : ""}<span>${esc(fmtShort(noteDate(n)))}</span></span></button>`;
+  }
+  function renderNotesView() {
+    const n = noteOpen && db.get(noteOpen);
+    if (n && !n.deleted) return renderNoteEdit(n);
+    noteOpen = null;
+    const q = nk(noteQ), list = notesAll().filter(inScope).filter((x) => !noteProj || nk(x.project) === nk(noteProj))
+      .filter((x) => !q || nk(x.title + " " + x.body + " " + (x.project || "")).includes(q)).sort((a, b) => ((a.updatedAt || "") < (b.updatedAt || "") ? 1 : -1));
+    const projs = [...new Set(notesAll().filter(inScope).map((x) => x.project).filter(Boolean))].sort();
+    return `<div class="grid"><section class="panel span-all tr-head"><div class="p-head"><div><div class="tr-wk">To-dos</div><h2 class="tr-title">Notes</h2></div>${modeBar()}</div>
+      <div class="n-tools"><label class="sr" for="note-q">Search notes</label><input id="note-q" class="field" type="search" placeholder="Search notes" value="${esc(noteQ)}">
+        ${projs.length ? `<label class="sr" for="note-proj">Project</label><select id="note-proj" class="field"><option value="">All projects</option>${projs.map((p) => `<option${p === noteProj ? " selected" : ""}>${esc(p)}</option>`).join("")}</select>` : ""}
+        <button type="button" class="btn primary" data-act="note-new">New note</button></div></section>
+      <div class="ncards span-all">${list.map(noteCard).join("") || `<div class="empty">${notesAll().length ? "No notes match." : "No notes yet. Use notes for anything longer than a to-do: plans, research, a brain dump."}</div>`}</div></div>`;
+  }
+  function renderNoteEdit(n) {
+    return `<div class="grid"><section class="panel span-all n-edit"><div class="n-top"><button type="button" class="linkbtn" data-act="note-back">‹ All notes</button><span class="muted small">Saves as you type · ${esc(fmtShort(noteDate(n)))}</span></div>
+      <label class="sr" for="ne-title">Title</label><input id="ne-title" class="field ne-title" data-nf="title" placeholder="Title" value="${esc(n.title || "")}">
+      <div class="n-meta"><label class="flabel col" for="ne-project">Project<input id="ne-project" class="field" data-nf="project" list="dl-nproj" placeholder="None" value="${esc(n.project || "")}"></label>
+        <div class="seg" role="group" aria-label="Work or personal">${["work", "personal"].map((k) => `<button type="button" data-act="note-area" data-a="${k}" aria-pressed="${(n.area || "work") === k}">${AREAS[k]}</button>`).join("")}</div></div>
+      <datalist id="dl-nproj">${allProjects().map((p) => `<option value="${esc(p.name)}">`).join("")}</datalist>
+      <label class="sr" for="ne-body">Note</label><textarea id="ne-body" class="field ne-body" data-nf="body" placeholder="Write here…">${esc(n.body || "")}</textarea>
+      <div class="sheet-actions"><button type="button" class="btn danger" data-act="note-del" data-id="${esc(n.id)}">Delete note</button><span class="grow"></span>${n.project ? `<button type="button" class="btn" data-act="proj-open" data-name="${esc(n.project)}">Open ${esc(n.project)}</button>` : ""}<button type="button" class="btn primary" data-act="note-back">Done</button></div></section></div>`;
+  }
+  function noteInput(el) {
+    if (el.id === "note-q") { noteQ = el.value; const pos = el.selectionStart; render(); const q = $("#note-q"); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (e) {} } return; }
+    const n = noteOpen && db.get(noteOpen); if (!n) return;
+    quietly(() => db.update(n.id, { [el.dataset.nf]: el.dataset.nf === "project" ? el.value.trim() : el.value }));
+  }
+  function noteClick(act, b) {
+    if (act === "note-open") { noteOpen = b.dataset.id; todoMode = "notes"; store.set("cc-todo-mode", todoMode); if (location.hash !== "#todos") location.hash = "#todos"; render(); window.scrollTo(0, 0); }
+    else if (act === "note-new") { const n = db.add({ kind: "note", title: "", body: "", project: noteProj || (projOpen || ""), area: scope !== "all" ? scope : lastArea }); noteOpen = n.id; todoMode = "notes"; store.set("cc-todo-mode", todoMode); if (location.hash !== "#todos") location.hash = "#todos"; render(); const t = $("#ne-title"); if (t) t.focus(); }
+    else if (act === "note-back") { const n = noteOpen && db.get(noteOpen); if (n && !String(n.title || "").trim() && !String(n.body || "").trim()) db.remove(n.id); noteOpen = null; render(); window.scrollTo(0, 0); }
+    else if (act === "note-area") { const n = db.get(noteOpen); if (n) db.update(n.id, { area: b.dataset.a }); }
+    else if (act === "note-del") { if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Tap again to delete"; return true; } const n = db.get(b.dataset.id); if (n) { const copy = Object.assign({}, n); db.remove(n.id); noteOpen = null; toast("Note deleted", "Undo", () => db.restore ? db.restore(copy.id) : db.add(copy)); } }
+    else return false;
+    return true;
   }
   function ppClick(act, b) {
     if (act === "td-mode") { todoMode = b.dataset.m; projOpen = null; store.set("cc-todo-mode", todoMode); if (location.hash !== "#todos") location.hash = "#todos"; render(); window.scrollTo(0, 0); }
@@ -2126,6 +2174,7 @@
     const act = b.dataset.act, id = b.dataset.id;
     if (act.startsWith("g-") && gClick(act, b)) return;
     if ((act.startsWith("wk-") || act === "wplan") && weekClick(act, b)) return;
+    if (act.startsWith("note-") && noteClick(act, b)) return;
     if ((act.startsWith("proj-") || act.startsWith("ppl-") || act === "td-mode") && ppClick(act, b)) return;
     if (act.startsWith("rd-") && readClick(act, b)) return;
     if (act === "toggle") toggleDone(id);
@@ -2156,6 +2205,7 @@
     if (e.target.classList && e.target.classList.contains("tr-in")) trInput(e.target);
     else if (e.target.dataset && (e.target.dataset.g || e.target.dataset.gw || e.target.dataset.gm)) gInput(e.target);
     else if (e.target.dataset && e.target.dataset.wr) wInput(e.target);
+    else if (e.target.id === "note-q" || (e.target.dataset && e.target.dataset.nf)) noteInput(e.target);
   });
   $("#view").addEventListener("submit", (e) => {
     if (e.target.id === "rd-form") { e.preventDefault(); const title = $("#rd-title").value.trim(); if (!title) { toast("Add the book's title."); return; }
@@ -2173,6 +2223,7 @@
   });
   $("#view").addEventListener("change", (e) => {
     if (e.target.id === "proj-filter") { projFilter = e.target.value; render(); }
+    if (e.target.id === "note-proj") { noteProj = e.target.value; render(); }
     if (e.target.id === "pe-name") renameProj(e.target.dataset.old, e.target.value);
     if (e.target.dataset && e.target.dataset.rpage) { const bk = db.get(e.target.dataset.rpage); if (bk) setPage(bk, e.target.value); }
     if (e.target.dataset && e.target.dataset.rtake) { const bk = db.get(e.target.dataset.rtake); if (bk) quietly(() => db.update(bk.id, { takeaways: e.target.value })); }

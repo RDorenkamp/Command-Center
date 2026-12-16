@@ -9,6 +9,7 @@
   const KEY = "cc-data-v1";
   const SNAP_KEY = "cc-snaps";
   const OLD = "2000-01-01T00:00:00.000Z";
+  const TITLED = { todo: 1, meeting: 1, note: 1 };
   const NATURAL = { gday: "date", gweek: "sun", gmetric: "key", gtask: "tid", workout: "date", review: "week", project: "name" };
   const listeners = [], localListeners = [];
   // dirty / dirtyMeta: changes made on this device that the cloud hasn't confirmed yet
@@ -119,6 +120,11 @@
         // Goals records are one-per-day/week/task: match by that key so a restore never makes a duplicate
         const nk = NATURAL[x.kind];
         if (nk && !find(x.id)) { const twin = state.items.find((i) => i.kind === x.kind && i[nk] === x[nk]); if (twin) x = Object.assign({}, x, { id: twin.id }); }
+        // A to-do, meeting or note you already typed in by hand (same title, same day for meetings): don't add it twice
+        if (!find(x.id) && TITLED[x.kind] && !x.deleted) {
+          const t = String(x.title || "").trim().toLowerCase();
+          if (t && state.items.some((i) => i.kind === x.kind && !i.deleted && String(i.title || "").trim().toLowerCase() === t && (x.kind !== "meeting" || i.date === x.date))) return;
+        }
         const it = find(x.id);
         // A goals day logged in both places: keep both (a habit counts if either has it, higher counter, both notes)
         if (it && x.kind === "gday" && !it.deleted && !x.deleted) {

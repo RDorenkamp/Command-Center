@@ -53,6 +53,17 @@
   }
   // Tapped the sign-in link in the email: Supabase sends us back with the session in the address
   (function fromLink() {
+    // Some sign-in emails send ?token_hash=…&type=… instead (via 404.html for /auth/confirm)
+    const sq = new URLSearchParams(location.search);
+    const th = sq.get("token_hash");
+    if (th) {
+      const type = sq.get("type") || "email";
+      history.replaceState(null, "", location.pathname + "#home");
+      setTimeout(() => call("/auth/v1/verify", { method: "POST", body: { type, token_hash: th } })
+        .then((j) => signedIn(j))
+        .catch(() => set({ state: "off", error: "That sign-in link has expired or was already used. Send a new one." })), 0);
+      return;
+    }
     const h = location.hash || "";
     if (!/access_token=|error_description=/.test(h)) return;
     const q = new URLSearchParams(h.slice(1));
@@ -144,7 +155,7 @@
         const th = u.searchParams.get("token") || u.searchParams.get("token_hash");
         if (!th) throw new Error("That link has no sign-in token. Copy the link from the newest email.");
         const type = u.searchParams.get("type") || "magiclink";
-        j = await call("/auth/v1/verify", { method: "POST", body: { type: type === "signup" ? "signup" : "magiclink", token_hash: th } });
+        j = await call("/auth/v1/verify", { method: "POST", body: { type: ["signup", "email", "magiclink", "invite"].includes(type) ? type : "magiclink", token_hash: th } });
       } else {
         code = raw.replace(/\D/g, "");
         if (code.length < 6) throw new Error("Enter the code, or paste the link, from the email.");

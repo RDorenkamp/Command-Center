@@ -2407,7 +2407,10 @@
   window.addEventListener("resize", () => { if (window.innerWidth === lastW) return; lastW = window.innerWidth; coreNet = null; startCore(); });
   setTheme(store.get("cc-theme") || "copper");
   applyBg();
-  if (sync && !sync.status().signedIn && sync.status().error) setTimeout(openSync, 300); // e.g. came back from an expired sign-in link
+  if (sync) { // came back from a sign-in link that failed (expired, already used): show why
+    const t0 = Date.now(), chk = (s) => { if (Date.now() - t0 < 15000 && !s.signedIn && /sign-in link/.test(s.error || "") && !sheetState) openSync(); };
+    setTimeout(() => chk(sync.status()), 300); sync.onStatus(chk);
+  }
 
   /* ---------- live clock ---------- */
   let lastMinute = -1, snapDay = null;

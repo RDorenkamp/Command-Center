@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Command Center</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#050404;color:#ffb27a;font:16px/1.4 system-ui,sans-serif;text-align:center;padding:16px}</style>
+<script>
+  // GitHub Pages shows this page for any address that doesn't exist on the site.
+  // Sign-in emails can point at a path like /Command-Center/auth/confirm?token_hash=…
+  // Send those (and any other stray address) to the app, keeping the sign-in details.
+  (function () {
+    location.replace("/Command-Center/" + location.search + location.hash);
+  })();
+</script></head>
+<body><p>Opening Command Center…<br><a href="/Command-Center/">Tap here if it doesn't open</a></p></body></html>

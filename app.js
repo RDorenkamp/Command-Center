@@ -1922,10 +1922,27 @@
           <p class="sy-d">An automatic copy once a day, the last 5 days, kept on this device. Rolling back undoes every change made since that day, on all your devices.</p>
           ${snaps.length ? `<ul class="sy-snaps">${snaps.map((x) => `<li><span>${esc(dayName(x.date))} ${esc(fmtShort(x.date))}<em>${x.count} items</em></span><button type="button" class="btn${st.armSnap === x.date ? " danger armed" : ""}" data-sact="sy-snap" data-d="${esc(x.date)}">${st.armSnap === x.date ? "Tap again" : "Roll back"}</button></li>`).join("")}</ul>` : `<div class="empty">The first snapshot is taken once you have some data.</div>`}
         </section>
+        ${installSection()}
       </div>`;
     document.body.classList.add("sheet-open");
     const f = fid ? $("#" + fid) : (st.focusCode ? $("#sy-code") : null);
     if (f) { f.focus(); st.focusCode = false; }
+  }
+  /* ---------- install as the CORE app (Phase 4) ---------- */
+  let installEvt = null;
+  window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; if (sheetState && sheetState.kind === "sync") drawSheet(); });
+  window.addEventListener("appinstalled", () => { installEvt = null; toast("CORE is installed"); if (sheetState && sheetState.kind === "sync") drawSheet(); });
+  const isInstalled = () => (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+  const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  function installSection() {
+    let body;
+    if (isInstalled()) body = `<p class="sy-d">You're using the installed CORE app. It opens full screen and works offline.</p>`;
+    else if (installEvt) body = `<p class="sy-d">Add CORE to this device as its own app, with its own icon. It opens full screen and works offline.</p><div class="sheet-actions"><span class="grow"></span><button type="button" class="btn primary" data-sact="sy-install">Install CORE</button></div>`;
+    else if (isIOS()) body = `<p class="sy-d">Add CORE to your Home Screen as its own app:</p>
+      <ol class="sy-steps"><li>Open this page in <b>Safari</b>.</li><li>Tap the <b>Share</b> button (the square with an arrow pointing up).</li><li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>
+      <p class="sy-d">The Home Screen app keeps its own copy of your data, separate from Safari, so sign in once inside it. Use the copy-the-link way, and your data syncs down.</p>`;
+    else body = `<p class="sy-d">In Chrome or Edge, click the install icon at the right end of the address bar, or open the browser menu and choose <b>Apps → Install CORE</b> (Edge) or <b>Cast, save and share → Install page as app</b> (Chrome).</p>`;
+    return `<section class="sy-sec"><div class="sy-head"><span class="flabel">App</span><span class="sy-state ${isInstalled() ? "ok" : ""}">${isInstalled() ? "INSTALLED" : "NOT INSTALLED"}</span></div>${body}</section>`;
   }
   function syMsg(msg, bad) { if (!sheetState || sheetState.kind !== "sync") return; sheetState.msg = msg; sheetState.msgBad = !!bad; drawSheet(); }
   async function exportBackup() {
@@ -1933,7 +1950,7 @@
     let file = null; try { file = new File([text], name, { type: "application/json" }); } catch (e) {}
     try {
       if (file && matchMedia("(pointer: coarse)").matches && navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: "Command Center backup" });
+        await navigator.share({ files: [file], title: "CORE backup" });
       } else {
         const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = name;
         document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
@@ -1956,6 +1973,7 @@
     else if (act === "sy-out") { sync.signOut().then(() => syMsg("Signed out. Your data stays on this device.")); }
     else if (act === "sy-back") { st.msg = ""; sync.cancelCode(); }
     else if (act === "sy-export") exportBackup();
+    else if (act === "sy-install") { if (installEvt) { const ev = installEvt; installEvt = null; ev.prompt(); ev.userChoice.then(() => drawSheet()).catch(() => {}); } }
     else if (act === "sy-snap") {
       const d = el.dataset.d;
       if (st.armSnap !== d) { st.armSnap = d; drawSheet(); return; }

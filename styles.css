@@ -928,3 +928,4 @@ html[data-bg] .notice{background:color-mix(in srgb,var(--bg) 60%,transparent);ba
 .rd-col.now span{color:var(--accent)}
 .rd-goal{position:absolute;left:0;right:0;border-top:1px dashed rgba(255,255,255,.35);pointer-events:none}
 .sy-line.sy-err{color:var(--danger)}
+.sy-steps{margin:4px 0 10px;padding-left:22px;font-size:15.5px;line-height:1.5}

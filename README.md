@@ -47,7 +47,8 @@ create trigger items_server_at before insert or update on public.items
 create index items_server_at_idx on public.items (user_id, server_at);
 ```
 
-Then: Authentication → Email Templates → "Magic Link" and "Confirm signup": add `Your code: {{ .Token }}` to each.
+Sign-in works with the link Supabase emails by default: tap it on the device, or copy it and paste it into the app's code box. Optional: Authentication → Emails → "Magic Link" and "Confirm signup": add `Your code: {{ .Token }}` so the email also carries a 6-digit code.
+Also set Authentication → URL Configuration → Site URL to the app's address, so a tapped link comes back to the app.
 
 ## Releasing an update
 Change the version string in **both** `sw.js` (`VERSION`) and `index.html` (every `?v=`) to the same new value. Devices then fetch the matching files and reload once on their own.

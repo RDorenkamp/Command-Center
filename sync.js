@@ -43,6 +43,26 @@
       email: (j.user && j.user.email) || email || (session && session.email) || "", user_id: (j.user && j.user.id) || (session && session.user_id) };
     ls.set(AUTH, session);
   }
+  async function signedIn(j, email) {
+    keep(j, email);
+    if (!session.email) { try { const u = await call("/auth/v1/user", { auth: true }); session.email = u.email || ""; session.user_id = u.id; ls.set(AUTH, session); } catch (e) {} }
+    ls.set(CUR, null);
+    db.markAllDirty();             // first time on this device: send everything up once
+    set({ state: "idle", pendingEmail: "", error: "", justSignedIn: true });
+    await syncNow();
+  }
+  // Tapped the sign-in link in the email: Supabase sends us back with the session in the address
+  (function fromLink() {
+    const h = location.hash || "";
+    if (!/access_token=|error_description=/.test(h)) return;
+    const q = new URLSearchParams(h.slice(1));
+    history.replaceState(null, "", location.pathname + location.search + "#home");
+    if (q.get("access_token") && q.get("refresh_token")) {
+      setTimeout(() => signedIn({ access_token: q.get("access_token"), refresh_token: q.get("refresh_token"), expires_in: Number(q.get("expires_in")) || 3600 }).catch(() => {}), 0);
+    } else if (q.get("error_description")) {
+      status.error = /expired|invalid/i.test(q.get("error_description")) ? "That sign-in link has expired or was already used. Send a new one." : q.get("error_description").replace(/\+/g, " ");
+    }
+  })();
   async function refresh() {
     const j = await call("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: { refresh_token: session.refresh_token } });
     keep(j);
@@ -116,14 +136,21 @@
       set({ pendingEmail: email, error: "" });
     },
     async verify(code) {
-      code = String(code || "").replace(/\D/g, "");
-      if (code.length < 6) throw new Error("Enter the code from the email.");
-      const j = await call("/auth/v1/verify", { method: "POST", body: { type: "email", email: status.pendingEmail, token: code } });
-      keep(j, status.pendingEmail);
-      ls.set(CUR, null);
-      db.markAllDirty();             // first time on this device: send everything up once
-      set({ state: "idle", pendingEmail: "", error: "" });
-      await syncNow();
+      const raw = String(code || "").trim();
+      let j;
+      if (/token=|https?:\/\//i.test(raw)) {
+        // A sign-in LINK pasted from the email (copied, not tapped): use the one-time token inside it
+        let u; try { u = new URL(raw.replace(/^[^h]*(https?:)/i, "$1")); } catch (e) { throw new Error("That link doesn't look right. Copy the whole link from the email."); }
+        const th = u.searchParams.get("token") || u.searchParams.get("token_hash");
+        if (!th) throw new Error("That link has no sign-in token. Copy the link from the newest email.");
+        const type = u.searchParams.get("type") || "magiclink";
+        j = await call("/auth/v1/verify", { method: "POST", body: { type: type === "signup" ? "signup" : "magiclink", token_hash: th } });
+      } else {
+        code = raw.replace(/\D/g, "");
+        if (code.length < 6) throw new Error("Enter the code, or paste the link, from the email.");
+        j = await call("/auth/v1/verify", { method: "POST", body: { type: "email", email: status.pendingEmail, token: code } });
+      }
+      await signedIn(j, status.pendingEmail);
     },
     cancelCode() { set({ pendingEmail: "", error: "" }); },
     async signOut() {

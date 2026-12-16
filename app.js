@@ -1897,11 +1897,11 @@
     let acct;
     if (s.signedIn) acct = `<p class="sy-line">Signed in as <b>${esc(s.email)}</b></p>
       <div class="sheet-actions"><button type="button" class="btn" data-sact="sy-out">Sign out</button><span class="grow"></span><button type="button" class="btn primary" data-sact="sy-now"${s.state === "syncing" ? " disabled" : ""}>Sync now</button></div>`;
-    else if (s.pendingEmail) acct = `<p class="sy-line">Code sent to <b>${esc(s.pendingEmail)}</b>. It can take a minute; check spam too.</p>
-      <form class="sy-form" data-sform="code"><label class="sr" for="sy-code">Code from the email</label><input id="sy-code" class="field" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code from the email" value="${esc(st["sy-code"] || "")}"><button class="btn primary" type="submit">Verify</button></form>
+    else if (s.pendingEmail) acct = `<p class="sy-line">Email sent to <b>${esc(s.pendingEmail)}</b>. It can take a minute; check spam too.</p>
+      <form class="sy-form" data-sform="code"><label class="sr" for="sy-code">Code or link from the email</label><input id="sy-code" class="field" autocomplete="one-time-code" placeholder="Code or link from the email" value="${esc(st["sy-code"] || "")}"><button class="btn primary" type="submit">Verify</button></form>
       <button type="button" class="linkbtn sy-alt" data-sact="sy-back">Use a different email</button>`;
-    else acct = `<p class="sy-line">Sign in to sync your iPhone, iPad and computer. Use the same email on each one. You'll get a code by email, no password.</p>
-      <form class="sy-form" data-sform="email"><label class="sr" for="sy-email">Email</label><input id="sy-email" class="field" type="email" autocomplete="email" autocapitalize="off" placeholder="Your email" value="${esc(st["sy-email"] || "")}"><button class="btn primary" type="submit">Send code</button></form>`;
+    else acct = `${s.error ? `<p class="sy-line sy-err">${esc(s.error)}</p>` : ""}<p class="sy-line">Sign in to sync your iPhone, iPad and computer. Use the same email on each one. You'll get an email with a sign-in link, no password.</p>
+      <form class="sy-form" data-sform="email"><label class="sr" for="sy-email">Email</label><input id="sy-email" class="field" type="email" autocomplete="email" autocapitalize="off" placeholder="Your email" value="${esc(st["sy-email"] || "")}"><button class="btn primary" type="submit">Send email</button></form>`;
     $("#sheet-root").innerHTML = `<div class="sheet-backdrop" data-sact="close"></div>
       <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
         <div class="sheet-grip" aria-hidden="true"></div>
@@ -1971,10 +1971,10 @@
     const st = sheetState;
     if (kind === "email") {
       const v = $("#sy-email").value; st["sy-email"] = v; syMsg("Sending code…");
-      sync.sendCode(v).then(() => { st.focusCode = true; st["sy-code"] = ""; syMsg("Check your email for the code."); }).catch((err) => syMsg(err.message, true));
+      sync.sendCode(v).then(() => { st.focusCode = true; st["sy-code"] = ""; syMsg("Check your email. Tap the link in it on this device, or copy the link (or code) and paste it here."); }).catch((err) => syMsg(err.message, true));
     } else {
-      const v = $("#sy-code").value; syMsg("Checking code…");
-      sync.verify(v).then(() => syMsg("Signed in. This device now syncs.")).catch((err) => { st["sy-code"] = v; syMsg(/expired|invalid/i.test(err.message) ? "That code didn't work or has expired. Try again or send a new one." : err.message, true); });
+      const v = $("#sy-code").value; syMsg("Checking…");
+      sync.verify(v).then(() => syMsg("Signed in. This device now syncs.")).catch((err) => { st["sy-code"] = v; syMsg(/expired|invalid/i.test(err.message) ? "That code or link didn't work or has expired. Send a new email and use the newest one." : err.message, true); });
     }
   });
   $("#sheet-root").addEventListener("change", (e) => { if (e.target.id === "sy-file" && e.target.files && e.target.files[0]) importBackup(e.target.files[0]); });
@@ -2407,6 +2407,7 @@
   window.addEventListener("resize", () => { if (window.innerWidth === lastW) return; lastW = window.innerWidth; coreNet = null; startCore(); });
   setTheme(store.get("cc-theme") || "copper");
   applyBg();
+  if (sync && !sync.status().signedIn && sync.status().error) setTimeout(openSync, 300); // e.g. came back from an expired sign-in link
 
   /* ---------- live clock ---------- */
   let lastMinute = -1, snapDay = null;

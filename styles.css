@@ -950,3 +950,29 @@ html[data-bg] .notice{background:color-mix(in srgb,var(--bg) 60%,transparent);ba
 .ws-tr rect.now{fill:var(--accent);filter:drop-shadow(0 0 3px var(--accent))}
 .ws-note{margin:10px 0 0}
 @media (max-width:420px){.ws-row{grid-template-columns:minmax(0,1fr) 48px 50px 56px;gap:8px}.ws-tr{width:48px}.ws-v{font-size:19px}}
+
+/* ---------- The full plan (Goals → Plan) ---------- */
+.gd{display:grid;gap:10px}
+.gd-h{font-family:var(--f-display);font-size:15px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:8px 0 2px;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline}
+.gd-h span{font-family:var(--f-mono);font-size:11px;letter-spacing:.08em;color:var(--muted)}
+.gd-sec summary{cursor:pointer;font-weight:600;font-size:16px;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:28px}
+.gd-sec summary::-webkit-details-marker{display:none}
+.gd-sec summary::after{content:"+";font-family:var(--f-mono);color:var(--accent);font-size:20px;line-height:1}
+.gd-sec[open] summary::after{content:"–"}
+.gd-body{margin-top:10px;font-size:15px;line-height:1.55;max-width:75ch}
+.gd-body p{margin:0 0 10px}
+.gd-body ul,.gd-body ol{margin:0 0 12px;padding-left:22px;display:grid;gap:6px}
+.gd-body b{color:var(--text)}
+.gd-tbl{overflow-x:auto;margin:0 0 12px}
+.gd-tbl table{border-collapse:collapse;width:100%;min-width:480px;font-size:14px}
+.gd-tbl th,.gd-tbl td{padding:8px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
+.gd-tbl th{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);border-top:0}
+@media (max-width:600px){
+  .gd-tbl table{min-width:0}
+  .gd-tbl thead{display:none}
+  .gd-tbl tr,.gd-tbl td{display:block}
+  .gd-tbl tr{border-top:1px solid var(--line);padding:8px 0}
+  .gd-tbl td{border:0;padding:3px 0}
+  .gd-tbl td:first-child{font-weight:600;font-size:15px}
+  .gd-tbl td:not(:first-child)::before{content:attr(data-l);display:block;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+}

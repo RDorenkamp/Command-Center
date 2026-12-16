@@ -1432,7 +1432,20 @@
           <button type="button" class="btn block" data-act="g-export">Save setup file</button><button type="button" class="btn block danger" data-act="g-reset">Replace setup</button>
           <p class="muted small">Replacing the setup keeps every day you've logged.</p>`)}
       </div></div>
-      <div class="g-phases span-all">${phases}</div>`;
+      <div class="g-phases span-all">${phases}</div>${planGuide(c)}`;
+  }
+  // The written plan (health, family, career…) from the private setup file, one section per fold
+  const mdB = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+  function guideBlock(b) {
+    if (typeof b === "string") return `<p>${mdB(b)}</p>`;
+    if (b.ul || b.ol) { const tg = b.ol ? "ol" : "ul"; return `<${tg}>${(b.ul || b.ol).map((x) => `<li>${mdB(x)}</li>`).join("")}</${tg}>`; }
+    if (b.tbl) { const [hd, ...rows] = b.tbl; return `<div class="gd-tbl"><table><thead><tr>${hd.map((x) => `<th>${mdB(x)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((x, i) => `<td data-l="${esc(hd[i] || "")}">${mdB(x)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`; }
+    return "";
+  }
+  function planGuide(c) {
+    const g = (c.guide || []).filter((x) => x && x.t && Array.isArray(x.b));
+    if (!g.length) return "";
+    return `<section class="span-all gd"><h2 class="gd-h">The full plan <span>${g.length} SECTIONS · TAP TO OPEN</span></h2>${g.map((x) => `<details class="panel gd-sec"><summary>${esc(x.t)}</summary><div class="gd-body">${x.b.map(guideBlock).join("")}</div></details>`).join("")}</section>`;
   }
   function renderGoals() {
     const c = GC();

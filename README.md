@@ -45,7 +45,11 @@ end $$;
 create trigger items_server_at before insert or update on public.items
   for each row execute function public.set_server_at();
 create index items_server_at_idx on public.items (user_id, server_at);
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.items to authenticated;
 ```
+
+Already ran the first part (it says `relation "items" already exists`)? Run just the two `grant` lines. Newer Supabase projects don't open new tables to signed-in users until you grant it.
 
 Sign-in works with the link Supabase emails by default: tap it on the device, or copy it and paste it into the app's code box. Optional: Authentication → Emails → "Magic Link" and "Confirm signup": add `Your code: {{ .Token }}` so the email also carries a 6-digit code.
 Also set Authentication → URL Configuration → Site URL to the app's address, so a tapped link comes back to the app.

@@ -128,7 +128,8 @@
       if (e.status === 401 || e.status === 400 && /refresh/i.test(e.message)) { signOutLocal(); set({ state: "off", error: "You were signed out. Sign in again to keep syncing." }); }
       else if (!navigator.onLine || e instanceof TypeError) set({ state: "offline", error: "" });
       else if (e.code === "PGRST205" || e.code === "42P01" || /could not find the table|does not exist/i.test(e.message)) set({ state: "error", error: "The database table isn't set up yet. Run the setup SQL in Supabase (see the guide)." });
-      else set({ state: "error", error: e.message });
+      else if (e.code === "42501" || /permission denied/i.test(e.message)) set({ state: "error", error: "Supabase isn't letting the app use the table yet. In Supabase's SQL Editor, run the two \"grant\" lines from the guide (Step 3.1, part A)." });
+      else set({ state: "error", error: e.message + (e.code ? " (" + e.code + ")" : "") });
     } finally {
       busy = false;
       if (again) { again = false; setTimeout(syncNow, 300); }

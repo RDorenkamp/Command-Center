@@ -303,7 +303,7 @@
     })();
     // Order follows the day: act now → do today → how I'm trending → the world → extras
     const tonightP = tonightPanel(t);
-    return `<div class="grid home-grid">${hero}${kpis}${alerts}${aiHomePanel()}${now().getHours() >= 16 ? tonightP : ""}${meeting}${topPanel(mondayOfS(t))}${projPanel}${workout}${goals}${readingHomePanel(t)}${goalsBarsPanel(t)}${balance}${health}${chart}${renderMarkets()}</div>`;
+    return `<div class="grid home-grid">${hero}${aiHomePanel()}${kpis}${alerts}${now().getHours() >= 16 ? tonightP : ""}${meeting}${topPanel(mondayOfS(t))}${projPanel}${workout}${goals}${readingHomePanel(t)}${goalsBarsPanel(t)}${balance}${health}${chart}${renderMarkets()}</div>`;
   }
 
 
@@ -502,7 +502,7 @@
     if (st.kind === "sync") return drawSync(first);
     if (st.kind === "voice") return drawVoice();
     if (st.kind === "look") return drawLook();
-    if (st.kind === "ai") return drawAI();
+    if (st.kind === "chat") return drawChat();
     const t = todayS();
     const nextMon = addDaysS(t, ((8 - parseYmd(t).getDay()) % 7) || 7);
     const dueOpts = [["", "None"], [t, "Today"], [addDaysS(t, 1), "Tomorrow"], [nextMon, "Next Mon"]];
@@ -606,11 +606,7 @@
   $("#sheet-root").addEventListener("change", (e) => { if (e.target.dataset.sfi) syncDateBox(e.target); });
   $("#sheet-root").addEventListener("change", (e) => {
     const d = e.target.dataset || {};
-    if (d.aipick && sheetState && sheetState.kind === "ai") {
-      sheetState.pick[d.aipick] = e.target.checked;
-      const n = Object.values(sheetState.pick).filter(Boolean).length, b = $('#sheet-root [data-sact="ai-apply"]');
-      if (b) { b.disabled = !n; if (sheetState.task === "week") b.textContent = `Plan ${n} to-do${n === 1 ? "" : "s"}`; }
-    }
+    if (d.cact) { const [i, k] = d.cact.split(":").map(Number), m = chat.msgs[i]; if (m) { m.skip = m.skip || {}; m.skip[k] = !e.target.checked; saveChat(); } }
     if (d.ainote && sheetState && sheetState.ai && sheetState.ai.pick) sheetState.ai.pick[Number(d.ainote)] = e.target.checked;
   });
   $("#sheet-root").addEventListener("input", (e) => { if (e.target.dataset.sfi) syncDateBox(e.target); });
@@ -622,9 +618,12 @@
       if (had !== !!sheetState.waitingOn) { const pos = e.target.selectionStart; drawSheet(); const el = $("#sf-wait"); el.focus(); el.setSelectionRange(pos, pos); }
     }
   });
+  $("#sheet-root").addEventListener("submit", (e) => { if (e.target.id === "chat-form") { e.preventDefault(); chatSend(); } });
+  $("#sheet-root").addEventListener("input", (e) => { if (e.target.id === "chat-in") { chat.draft = e.target.value; e.target.style.height = "auto"; e.target.style.height = Math.min(e.target.scrollHeight, 160) + "px"; } });
   document.addEventListener("keydown", (e) => {
     if (!sheetState) return;
     if (e.key === "Escape") closeSheet();
+    if (sheetState && sheetState.kind === "chat") { if (e.key === "Enter" && !e.shiftKey && e.target.id === "chat-in") { e.preventDefault(); chatSend(); } return; }
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) saveSheet();
     if (e.key === "Enter" && e.target.id === "sf-title" && !e.shiftKey) { e.preventDefault(); saveSheet(); }
   });
@@ -2566,6 +2565,15 @@
     out.todos = todos().filter(isOpen).sort(sortTodos).slice(0, 150).map(td);
     out.projects = allProjects().filter((p) => p.status === "active").map((p) => ({ name: p.name, goal: p.goal, hasNextStep: !!projStats(p.name).next }));
     const gc = GC(); if (gc && t >= gc.start && t <= gc.end) out.year31 = { day: daysBetween(gc.start, t) + 1, habitsToday: gc.habits.map((h) => ({ habit: h.t, done: !!habitOn(t, h) })) };
+    if (task === "chat") {
+      const wk = [...Array(14)].map((_, k) => addDaysS(t, k));
+      out.nextDays = wk.map((x) => ({ date: x, weekday: dayName(x) }));
+      out.meetings = mtg(addDaysS(t, -7), addDaysS(t, 14)).map((m) => Object.assign(m, { notes: m.date <= t ? clipN((meetings().find((x) => x.date === m.date && x.title === m.title) || {}).notes, 600) : "" }));
+      out.doneLast7Days = todos().filter((i) => !isOpen(i) && i.doneAt && ymd(new Date(i.doneAt)) >= addDaysS(t, -7)).slice(0, 40).map((i) => ({ title: i.title, doneOn: ymd(new Date(i.doneAt)), project: i.project || "" }));
+      const P = PLAN[dayKey(t)]; out.trainingToday = P ? P.name : "";
+      out.weekTop3 = weekTop(mondayOfS(t));
+      const bk = booksBy("reading")[0]; if (bk) out.readingNow = { title: bk.title, page: bk.page || 0, pages: bk.pages || 0 };
+    }
     if (task === "focus") { out.meetingsToday = mtg(t, t); const P = PLAN[dayKey(t)]; out.trainingToday = P ? P.name : ""; }
     if (task === "week") {
       const mon = aiWeekMon(opt.fromWeek), days = weekDays(mon).filter((x) => x >= t);
@@ -2575,72 +2583,25 @@
     }
     return out;
   }
-  async function aiCall(task, data) {
+  async function aiCall(task, data, messages) {
     if (!navigator.onLine) throw new Error("The assistant needs internet. Try again when you're connected.");
     const sy = window.CCSync;
     if (!sy || !sy.status().signedIn) throw new Error("Sign in to sync first (tap the dot in the top right). The assistant uses that sign-in.");
-    try { return await sy.ai({ task, model: aiModel, data }); }
+    try { return await sy.ai({ task, model: aiModel, data, messages }); }
     catch (e) {
       if (e.status === 404) throw new Error("The assistant isn't set up in Supabase yet. Follow the setup steps, then try again.");
       throw e;
     }
-  }
-  function askAI(task, opt) {
-    opt = opt || {};
-    sheetState = { kind: "ai", task, loading: true, opt, pick: {} }; drawSheet(true);
-    const st = sheetState;
-    aiCall(task, aiData(task, opt)).then((r) => {
-      if (sheetState !== st) return;
-      st.loading = false; st.res = r.result || {};
-      const ids = (task === "focus" ? st.res.focus : st.res.plan) || [];
-      ids.forEach((x) => { const it = db.get(x.id); if (it && isOpen(it)) st.pick[x.id] = true; });
-      drawSheet();
-    }).catch((e) => { if (sheetState !== st) return; st.loading = false; st.err = e.message || "Something went wrong."; drawSheet(); });
   }
   const aiHead = (title) => `<div class="sheet-backdrop" data-sact="close"></div>
       <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
         <div class="sheet-grip" aria-hidden="true"></div>
         <div class="p-head"><h2 class="p-title" id="sheet-title">${title}</h2><button type="button" class="icon-btn" data-sact="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
   const aiThinking = () => `<div class="ai-wait" role="status"><span class="ai-orb" aria-hidden="true"></span><span>Thinking… <span class="muted small">(${esc(AI_MODELS[aiModel][0])})</span></span></div>`;
-  function drawAI() {
-    const st = sheetState, title = st.task === "focus" ? "Today's focus" : "Plan my week";
-    let body;
-    if (st.loading) body = aiThinking();
-    else if (st.err) body = `<p class="sy-msg bad" role="alert">${esc(st.err)}</p><div class="sheet-actions"><span class="grow"></span><button type="button" class="btn" data-sact="close">Close</button><button type="button" class="btn primary" data-sact="ai-retry">Try again</button></div>`;
-    else {
-      const r = st.res, items = ((st.task === "focus" ? r.focus : r.plan) || []).map((x) => Object.assign({}, x, { it: db.get(x.id) })).filter((x) => x.it && isOpen(x.it));
-      const row = (x) => `<li><label class="ai-pick"><input type="checkbox" data-aipick="${esc(x.id)}"${st.pick[x.id] ? " checked" : ""}><span><b>${esc(x.it.title)}</b><span class="muted small">${esc(x.why || "")}</span></span></label></li>`;
-      let list = "";
-      if (st.task === "focus") list = items.length ? `<ol class="ai-list">${items.map(row).join("")}</ol>` : `<div class="empty">No to-dos to suggest.</div>`;
-      else {
-        const days = [...new Set(items.map((x) => x.day))].sort();
-        list = days.length ? days.map((d) => `<h3 class="ai-day">${esc(dayName(d))} <span class="muted small">${esc(fmtShort(d))}</span></h3><ul class="ai-list">${items.filter((x) => x.day === d).map(row).join("")}</ul>`).join("") : `<div class="empty">Nothing to plan.</div>`;
-      }
-      const n = Object.values(st.pick).filter(Boolean).length;
-      body = `<p class="ai-sum">${esc(r.summary || "")}</p>${list}
-        <p class="hint">${st.task === "focus" ? "Tick the ones you agree with. They become today's Top 3." : "Untick anything you don't want. Applying gives each ticked to-do that day."}</p>
-        <div class="sheet-actions"><button type="button" class="btn" data-sact="ai-retry">Ask again</button><span class="grow"></span>
-          <button type="button" class="btn primary" data-sact="ai-apply"${n ? "" : " disabled"}>${st.task === "focus" ? "Make these my Top 3" : `Plan ${n} to-do${n === 1 ? "" : "s"}`}</button></div>`;
-    }
-    $("#sheet-root").innerHTML = aiHead(title) + body + `</div>`;
-    document.body.classList.add("sheet-open");
-  }
-  function aiApply() {
-    const st = sheetState, t = todayS(), ids = Object.keys(st.pick).filter((k) => st.pick[k] && db.get(k));
-    if (st.task === "focus") {
-      const keep = ids.slice(0, 3), n = new Date().toISOString();
-      todos().filter((i) => i.top3 === t && !keep.includes(i.id)).forEach((i) => db.update(i.id, { top3: null }));
-      keep.forEach((id) => { const i = db.get(id); if (i.top3 !== t) db.update(id, { top3: t, top3At: n }); });
-      closeSheet(); toast(`Top 3 set: ${keep.length} to-do${keep.length === 1 ? "" : "s"}`);
-    } else {
-      const plan = (st.res.plan || []).filter((x) => ids.includes(x.id) && /^\d{4}-\d{2}-\d{2}$/.test(x.day));
-      plan.forEach((x) => db.update(x.id, { planDay: x.day }));
-      closeSheet(); toast(`Planned ${plan.length} to-do${plan.length === 1 ? "" : "s"}`, "View", () => { wkView = "plan"; store.set("cc-week-view", wkView); location.hash = "#week"; render(); });
-    }
-  }
   function aiSheetAct(act, el) {
-    if (act === "ai-retry") askAI(sheetState.task, sheetState.opt);
-    else if (act === "ai-apply") aiApply();
+    if (act === "ai-ask") chatSend(el.dataset.q);
+    else if (act === "ai-new") { chat.msgs = []; saveChat(); drawSheet(); focusChat(); }
+    else if (act === "ai-do") chatApply(Number(el.dataset.i));
     else if (act === "ai-model") { aiModel = el.dataset.v; store.set("cc-ai-model", aiModel); drawSheet(); }
     else if (act === "ai-notes") aiNotes();
     else if (act === "ai-notes-add") aiNotesAdd();
@@ -2678,12 +2639,90 @@
       <div class="ai-models">${Object.entries(AI_MODELS).map(([k, [n, d]]) => `<button type="button" class="vo-pick" data-sact="ai-model" data-v="${k}" aria-pressed="${aiModel === k}"><span class="vo-n">${n}</span><span class="vo-m">${d}</span></button>`).join("")}</div></section>`;
   }
   const SPARK = `<svg class="ai-spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>`;
-  function aiHomePanel() {
-    return panel("Ask CORE", esc(AI_MODELS[aiModel][0]).toUpperCase(), `<div class="ai-home"><button type="button" class="btn ai-btn" data-act="ai-focus">${SPARK}What should I focus on today?</button><button type="button" class="btn ai-btn" data-act="ai-week">${SPARK}Plan my week</button></div>`);
+  /* ---------- Ask CORE: type any question; changes come back as actions you approve ---------- */
+  const CHAT_KEY = "cc-ai-chat";
+  const chat = { msgs: (() => { try { const m = JSON.parse(store.get(CHAT_KEY) || "[]"); return Array.isArray(m) ? m.slice(-30) : []; } catch (e) { return []; } })(), busy: false, draft: "" };
+  const saveChat = () => store.set(CHAT_KEY, JSON.stringify(chat.msgs.slice(-30)));
+  const CHAT_IDEAS = ["What should I focus on today?", "Plan my week", "What's overdue?", "What am I waiting on from others?"];
+  function openChat(q) { sheetState = { kind: "chat" }; drawSheet(true); if (q) chatSend(q); else focusChat(); }
+  function focusChat() { const el = $("#chat-in"); if (el && matchMedia("(hover: hover)").matches) el.focus(); }
+  function actLabel(a) {
+    const it = a.id ? db.get(a.id) : null, name = it ? it.title : a.title || "?", d = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(x || "") ? `${dayName(x)} ${fmtShort(x)}` : "");
+    if (a.type === "add_todo") return `Add to-do: <b>${esc(a.title)}</b>${a.day ? " · do " + esc(d(a.day)) : ""}${a.due ? " · due " + esc(d(a.due)) : ""}${a.waitingOn ? " · waiting on " + esc(a.waitingOn) : ""}`;
+    if (a.type === "plan_day") return `Do <b>${esc(name)}</b> on ${esc(d(a.day))}`;
+    if (a.type === "set_due") return `Due ${esc(d(a.due))}: <b>${esc(name)}</b>`;
+    if (a.type === "set_top3") return `Top 3 today: <b>${esc(name)}</b>`;
+    if (a.type === "mark_done") return `Mark done: <b>${esc(name)}</b>`;
+    return esc(a.type);
   }
-  function aiClick(act) {
-    if (act === "ai-focus") askAI("focus");
-    else if (act === "ai-week") askAI("week", { fromWeek: view === "week" });
+  const actValid = (a) => {
+    const okD = (x) => /^\d{4}-\d{2}-\d{2}$/.test(x || "");
+    if (a.type === "add_todo") return !!String(a.title || "").trim();
+    const it = db.get(a.id); if (!it || it.kind && it.kind !== "todo" || !isOpen(it)) return false;
+    return a.type === "plan_day" ? okD(a.day) : a.type === "set_due" ? okD(a.due) : a.type === "set_top3" || a.type === "mark_done";
+  };
+  function drawChat() {
+    const st = sheetState;
+    const msgs = chat.msgs.map((m, i) => {
+      if (m.role === "user") return `<div class="cm me"><div class="cb">${esc(m.text)}</div></div>`;
+      const acts = (m.actions || []).map((a, k) => ({ a, k })).filter(({ a, k }) => (m.applied ? (m.did || []).includes(k) : actValid(a)));
+      return `<div class="cm"><div class="cb">${esc(m.text).replace(/\n/g, "<br>")}${acts.length ? `<ul class="c-acts">${acts.map(({ a, k }) => `<li><label class="ai-pick"><input type="checkbox" data-cact="${i}:${k}"${(m.skip || {})[k] ? "" : " checked"}${m.applied ? " disabled" : ""}><span>${actLabel(a)}</span></label></li>`).join("")}</ul>
+        ${m.applied ? `<div class="c-done">✓ Done</div>` : `<button type="button" class="btn primary c-do" data-sact="ai-do" data-i="${i}">Do these</button>`}` : ""}</div></div>`;
+    }).join("");
+    const empty = `<div class="c-empty"><p class="muted">Ask anything about your to-dos, meetings, projects, goals or week. Tap the mic on your keyboard to talk instead of typing.</p>
+      <div class="c-ideas">${CHAT_IDEAS.map((q) => `<button type="button" class="dchip" data-sact="ai-ask" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div></div>`;
+    $("#sheet-root").innerHTML = `<div class="sheet-backdrop" data-sact="close"></div>
+      <div class="sheet chat-sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <div class="sheet-grip" aria-hidden="true"></div>
+        <div class="p-head"><h2 class="p-title" id="sheet-title">Ask CORE</h2><div class="dchips">${chat.msgs.length ? `<button type="button" class="dchip" data-sact="ai-new">New chat</button>` : ""}<button type="button" class="icon-btn" data-sact="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></div>
+        <div class="c-log" id="c-log" aria-live="polite">${chat.msgs.length ? msgs : empty}${chat.busy ? aiThinking() : ""}${st.err ? `<p class="sy-msg bad" role="alert">${esc(st.err)}</p>` : ""}</div>
+        <form class="c-form" id="chat-form" autocomplete="off"><label class="sr" for="chat-in">Your question</label>
+          <textarea id="chat-in" class="field" rows="1" placeholder="Ask CORE…" enterkeyhint="send">${esc(chat.draft)}</textarea>
+          <button type="submit" class="btn primary"${chat.busy ? " disabled" : ""} aria-label="Send">Ask</button></form>
+      </div>`;
+    document.body.classList.add("sheet-open");
+    const log = $("#c-log"); if (log) log.scrollTop = log.scrollHeight;
+  }
+  function chatSend(q) {
+    const el = $("#chat-in"); q = String(q != null ? q : el ? el.value : "").trim();
+    if (!q || chat.busy) return;
+    chat.msgs.push({ role: "user", text: q }); chat.draft = ""; chat.busy = true; sheetState.err = ""; saveChat(); drawSheet();
+    const turns = chat.msgs.slice(-12).map((m) => ({ role: m.role, text: m.role === "assistant" && m.applied ? m.text + "\n(The user applied these changes.)" : m.text }));
+    aiCall("chat", aiData("chat"), turns).then((r) => {
+      const res = r.result || {};
+      chat.msgs.push({ role: "assistant", text: String(res.reply || "").trim() || "…", actions: Array.isArray(res.actions) ? res.actions : [] });
+    }).catch((e) => { chat.msgs.pop(); chat.draft = q; if (sheetState && sheetState.kind === "chat") sheetState.err = e.message || "Something went wrong."; })
+      .finally(() => { chat.busy = false; saveChat(); if (sheetState && sheetState.kind === "chat") { drawSheet(); focusChat(); } });
+  }
+  function chatApply(i) {
+    const m = chat.msgs[i]; if (!m || m.applied) return;
+    const t = todayS(), n = new Date().toISOString(), skip = m.skip || {};
+    const did = (m.actions || []).map((a, k) => k).filter((k) => !skip[k] && actValid(m.actions[k])), acts = did.map((k) => m.actions[k]);
+    if (!acts.length) { toast("Tick at least one."); return; }
+    const top = acts.filter((a) => a.type === "set_top3").map((a) => a.id).slice(0, 3);
+    if (top.length) {
+      const keep = new Set(top), others = todos().filter((x) => x.top3 === t && !keep.has(x.id));
+      others.slice(0, Math.max(0, others.length + top.length - 3)).forEach((x) => db.update(x.id, { top3: null }));
+      top.forEach((id) => { if (db.get(id).top3 !== t) db.update(id, { top3: t, top3At: n }); });
+    }
+    acts.forEach((a) => {
+      if (a.type === "add_todo") db.add({ title: a.title.trim(), status: "open", priority: "normal", area: scope !== "all" ? scope : lastArea, project: a.project || "",
+        planDay: a.waitingOn ? null : (a.day || null), due: a.due || null, waitingOn: a.waitingOn || "", top3: null });
+      else if (a.type === "plan_day") db.update(a.id, { planDay: a.day });
+      else if (a.type === "set_due") db.update(a.id, { due: a.due });
+      else if (a.type === "mark_done") db.update(a.id, { status: "done", doneAt: n });
+    });
+    m.applied = true; m.did = did; saveChat(); drawSheet(); toast(`Done: ${acts.length} change${acts.length === 1 ? "" : "s"}`);
+  }
+  function aiHomePanel() {
+    const last = [...chat.msgs].reverse().find((m) => m.role === "assistant");
+    return panel("Ask CORE", esc(AI_MODELS[aiModel][0]).toUpperCase(), `<button type="button" class="c-open" data-act="ai-chat">${SPARK}<span>Ask CORE anything…</span></button>
+      <div class="c-ideas">${CHAT_IDEAS.slice(0, 2).map((q) => `<button type="button" class="dchip" data-act="ai-chat" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
+      ${last ? `<button type="button" class="linkbtn" data-act="ai-chat">Continue your last chat</button>` : ""}`);
+  }
+  function aiClick(act, b) {
+    if (act === "ai-chat") openChat(b.dataset.q || "");
+    else if (act === "ai-week") openChat("Plan my week");
     else return false;
     return true;
   }

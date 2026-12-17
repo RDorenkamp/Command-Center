@@ -65,7 +65,37 @@ Only plan to-dos that are not already planned this week, unless moving one clear
 "summary": 2 to 4 short sentences on the week's shape and what to protect time for.`,
     schema: obj({ summary: str, plan: list(obj({ id: str, day: str, why: str })) }),
   },
+  chat: {
+    effort: "medium",
+    system: `${BASE}
+Task: you are a chat assistant. Answer the user's latest message using their CORE data and the conversation so far.
+Keep replies short enough to read on a phone: usually 1 to 5 sentences or a few short lines. Use plain line breaks for lists, no markdown symbols.
+If the answer depends on data you don't have, say so plainly.
+You can propose changes as "actions". CORE shows them to the user, who approves them with a tap, so never say you already did something;
+say "tap Do these to apply" instead. Only propose actions when the user asks for changes or a plan, or one is clearly helpful.
+Action types (fill unused fields with an empty string):
+- add_todo: new to-do. title required. day = the day to do it (or ""). due = deadline (or ""). waitingOn = person, if it's waiting on someone. project = an existing project name or "".
+- plan_day: give an existing to-do (id) a day to do it.
+- set_due: give an existing to-do (id) a due date in "due".
+- set_top3: make an existing to-do (id) one of today's Top 3. At most 3 in total.
+- mark_done: mark an existing to-do (id) done. Only when the user says it's done.
+For plans, keep days realistic (usually 3 to 5 to-dos a day, fewer on days with many meetings) and only use dates from "nextDays".
+For "what should I focus on", pick at most 3 and propose them as set_top3.`,
+    schema: obj({
+      reply: str,
+      actions: list(obj({
+        type: { type: "string", enum: ["add_todo", "plan_day", "set_due", "set_top3", "mark_done"] },
+        id: str, title: str, day: str, due: str, waitingOn: str, project: str,
+      })),
+    }),
+  },
 };
+
+type Turn = { role: "user" | "assistant"; text: string };
+function chatPrompt(data: unknown, turns: Turn[]): string {
+  const convo = turns.map((t) => (t.role === "user" ? "User: " : "CORE: ") + t.text).join("\n\n");
+  return "Here is my CORE data:\n" + JSON.stringify(data) + "\n\nOur conversation (the last line is my new message):\n" + convo;
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
@@ -83,7 +113,7 @@ Deno.serve(async (req) => {
   const user = await who.json();
   if (String(user.email || "").toLowerCase() !== owner) return reply({ error: "This assistant belongs to someone else." }, 403);
 
-  let body: { task?: string; model?: string; data?: unknown };
+  let body: { task?: string; model?: string; data?: unknown; messages?: Turn[] };
   try {
     const raw = await req.text();
     if (raw.length > 300_000) return reply({ error: "That's too much to send at once." }, 413);
@@ -94,6 +124,10 @@ Deno.serve(async (req) => {
   const task = TASKS[String(body.task)];
   if (!task) return reply({ error: "Unknown task." }, 400);
   const model = MODELS[String(body.model)] || MODELS.opus;
+  const turns: Turn[] = (Array.isArray(body.messages) ? body.messages : []).slice(-12)
+    .filter((t) => t && (t.role === "user" || t.role === "assistant") && typeof t.text === "string")
+    .map((t) => ({ role: t.role, text: t.text.slice(0, 4000) }));
+  if (body.task === "chat" && (!turns.length || turns[turns.length - 1].role !== "user")) return reply({ error: "Type a question first." }, 400);
 
   const client = new Anthropic({ apiKey });
   const params: Anthropic.Beta.MessageCreateParamsNonStreaming = {
@@ -101,7 +135,7 @@ Deno.serve(async (req) => {
     max_tokens: 16000,
     system: task.system,
     output_config: { effort: task.effort, format: { type: "json_schema", schema: task.schema } },
-    messages: [{ role: "user", content: "Here is my data:\n" + JSON.stringify(body.data) }],
+    messages: [{ role: "user", content: body.task === "chat" ? chatPrompt(body.data, turns) : "Here is my data:\n" + JSON.stringify(body.data) }],
   };
   // On Opus and Sonnet, if a safety check declines, Anthropic retries on a fallback model automatically.
   if (model !== MODELS.haiku) Object.assign(params, { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" });

@@ -1061,3 +1061,4 @@ html[data-bg] .notice{background:color-mix(in srgb,var(--bg) 60%,transparent);ba
 .rp-b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 640px) { .rp-form { grid-template-columns: 1fr 1fr; } .rp-form .btn { grid-column: 1 / -1; min-height: 44px; } .rp-l:nth-child(2) { grid-column: 1 / -1; order: -1; } }
 .rp-form + .hint { margin-top: 12px; }
+.sy-tip { border-left: 3px solid var(--accent, #ff8a3d); padding-left: 10px; }

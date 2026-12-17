@@ -5,7 +5,7 @@
    slow one) it opens the saved copy instead.
    Your data isn't stored here; it lives in data.js storage + Supabase.
    ========================================================= */
-const VERSION = "20261217c"; // bump with every release (matches ?v= in index.html)
+const VERSION = "20261217d"; // bump with every release (matches ?v= in index.html)
 const CACHE = "cc-shell-" + VERSION;
 const SHELL = [
   "./", "index.html", "styles.css?v=" + VERSION, "data.js?v=" + VERSION, "plan.js?v=" + VERSION, "sync.js?v=" + VERSION, "ics.js?v=" + VERSION, "app.js?v=" + VERSION,

@@ -2184,7 +2184,7 @@
     let acct;
     if (s.signedIn) acct = `<p class="sy-line">Signed in as <b>${esc(s.email)}</b></p>
       <div class="sheet-actions"><button type="button" class="btn" data-sact="sy-out">Sign out</button><span class="grow"></span><button type="button" class="btn primary" data-sact="sy-now"${s.state === "syncing" ? " disabled" : ""}>Sync now</button></div>`;
-    else if (s.pendingEmail) acct = `<p class="sy-line">Email sent to <b>${esc(s.pendingEmail)}</b>. It can take a minute; check spam too.</p>
+    else if (s.pendingEmail) acct = `<p class="sy-line">Email sent to <b>${esc(s.pendingEmail)}</b>. It can take a minute; check spam too.</p>${isInstalled() ? `<p class="sy-line sy-tip"><b>Don't tap the link.</b> On a phone it opens Safari, which is separate from this app. Press and hold the link, tap <b>Copy Link</b>, come back here and paste it below.</p>` : ""}
       <form class="sy-form" data-sform="code"><label class="sr" for="sy-code">Code or link from the email</label><input id="sy-code" class="field" autocomplete="one-time-code" placeholder="Code or link from the email" value="${esc(st["sy-code"] || "")}"><button class="btn primary" type="submit">Verify</button></form>
       <button type="button" class="linkbtn sy-alt" data-sact="sy-back">Use a different email</button>`;
     else acct = `${s.error ? `<p class="sy-line sy-err">${esc(s.error)}</p>` : ""}<p class="sy-line">Sign in to sync your iPhone, iPad and computer. Use the same email on each one. You'll get an email with a sign-in link, no password.</p>
@@ -2276,7 +2276,7 @@
     const st = sheetState;
     if (kind === "email") {
       const v = $("#sy-email").value; st["sy-email"] = v; syMsg("Sending code…");
-      sync.sendCode(v).then(() => { st.focusCode = true; st["sy-code"] = ""; syMsg("Check your email. Tap the link in it on this device, or copy the link (or code) and paste it here."); }).catch((err) => syMsg(err.message, true));
+      sync.sendCode(v).then(() => { st.focusCode = true; st["sy-code"] = ""; syMsg(isInstalled() ? "Check your email. Press and hold the link, Copy Link, then paste it here." : "Check your email. Tap the link in it on this device, or copy the link (or code) and paste it here."); }).catch((err) => syMsg(err.message, true));
     } else {
       const v = $("#sy-code").value; syMsg("Checking…");
       sync.verify(v).then(() => syMsg("Signed in. This device now syncs.")).catch((err) => { st["sy-code"] = v; syMsg(/expired|invalid/i.test(err.message) ? "That code or link didn't work or has expired. Send a new email and use the newest one." : err.message, true); });

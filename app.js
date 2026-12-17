@@ -2496,60 +2496,21 @@
   const clip = (t) => { t = String(t || "").trim().replace(/\s+/g, " "); return t.length > 70 ? t.slice(0, 67).replace(/\s\S*$/, "") + "…" : t; };
   const sayList = (arr) => arr.length < 2 ? arr.join("") : arr.slice(0, -1).join(", ") + " and " + arr[arr.length - 1];
   const plural = (n, one, many) => n === 1 ? "1 " + one : n + " " + (many || one + "s");
+  /* Short briefing: the day, today's to-dos, today's meetings. Nothing else. */
   function buildBriefing() {
-    const d = now(), h = d.getHours(), t = todayS(), tom = addDaysS(t, 1);
-    const all = todos(), open = all.filter(isOpen);
+    const d = now(), h = d.getHours(), t = todayS();
     const day = d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
-    const L = [];
-    if (h >= 17) {
-      const done = all.filter((i) => !isOpen(i) && i.doneAt && ymd(new Date(i.doneAt)) === t);
-      const carry = open.filter(isToday), next = open.filter((i) => i.due === tom || i.planDay === tom);
-      L.push(`Good evening. Here's your wrap-up for ${day}.`);
-      L.push(done.length ? `You finished ${plural(done.length, "item")}: ${sayList(done.slice(0, 3).map((i) => clip(i.title)))}${done.length > 3 ? ", and more" : ""}.` : "Nothing was checked off today.");
-      if (carry.length) L.push(`${plural(carry.length, "item")} ${carry.length === 1 ? "carries" : "carry"} over, starting with ${clip(carry.slice().sort(sortTodos)[0].title)}.`);
-      const noNotes = meetings().filter((m) => m.date === t && mEnd(m) <= d && !String(m.notes || "").trim());
-      if (noNotes.length) L.push(`${plural(noNotes.length, "meeting")} from today ${noNotes.length === 1 ? "has" : "have"} no notes yet: ${sayList(noNotes.slice(0, 3).map((m) => clip(m.title)))}.`);
-      { const gc = GC(); if (gc && t >= gc.start && t <= gc.end) { const open = gc.habits.filter((x) => !habitOn(t, x)), sc = gc.habits.length - open.length;
-        L.push(open.length ? `Habits today: ${sc} of ${gc.habits.length}. Still open: ${sayList(open.map((x) => x.t))}.` : `All ${gc.habits.length} habits are done today.`); } }
-      { const dk = dayKey(t), s = wByDate(t);
-        if (MAIN5.includes(dk) && !(s && s.done)) L.push(`Today's ${PLAN[dk].name} workout isn't logged yet.`);
-        const tk = SCHED[parseYmd(tom).getDay()]; L.push(tk === "rest" ? "Tomorrow is a rest day." : `Tomorrow's training is ${PLAN[tk].name}.`); }
-      const tmm = meetings().filter((m) => m.date === tom).sort(sortMeet);
-      if (tmm.length) L.push(`Tomorrow you have ${plural(tmm.length, "meeting")}, starting with ${clip(tmm[0].title)}${tmm[0].time ? " at " + fmtTime(mStart(tmm[0])) : ""}.`);
-      L.push(next.length ? `Tomorrow you have ${plural(next.length, "item")} lined up: ${sayList(next.slice(0, 3).map((i) => clip(i.title)))}.` : "Nothing is planned for tomorrow yet. Pick your top three before you sign off.");
-    } else {
-      const top = top3Today(), topOpen = top.filter(isOpen);
-      const over = open.filter(isOverdue).sort(sortTodos);
-      const due = open.filter((i) => i.due === t);
-      const missed = open.filter((i) => !isOverdue(i) && i.planDay && i.planDay < t);
-      const wait = open.filter((i) => i.waitingOn && (!i.due || i.due <= addDaysS(t, 2)));
-      L.push(`Good ${h < 12 ? "morning" : "afternoon"}. It's ${day}. Here's your briefing.`);
-      if (!top.length) L.push("You haven't picked a top three yet.");
-      else if (!topOpen.length) L.push("Your top three are all done. Nice work.");
-      else L.push(`Your focus${topOpen.length === 1 ? " is" : "es are"}: ${sayList(topOpen.map((i) => clip(i.title)))}.`);
-      if (over.length) L.push(`${plural(over.length, "item is", "items are")} overdue: ${sayList(over.slice(0, 3).map((i) => clip(i.title)))}${over.length > 3 ? ", and more" : ""}.`);
-      if (missed.length) L.push(`${plural(missed.length, "item")} from an earlier day ${missed.length === 1 ? "is" : "are"} still not done: ${sayList(missed.slice(0, 3).map((i) => clip(i.title)))}.`);
-      const planned = open.filter((i) => isToday(i) && !isOverdue(i) && i.due !== t && !missed.includes(i) && i.top3 !== t);
-      if (planned.length) L.push(`Also on today's list: ${sayList(planned.slice(0, 3).map((i) => clip(i.title)))}${planned.length > 3 ? ", and more" : ""}.`);
-      if (due.length) L.push(`Due today: ${sayList(due.slice(0, 3).map((i) => clip(i.title)))}${due.length > 3 ? ", and more" : ""}.`);
-      if (wait.length) L.push(`You're waiting on ${sayList(wait.slice(0, 3).map((i) => i.waitingOn + " for " + clip(i.title)))}.`);
-      { const gc = GC(); if (gc && t >= gc.start && t <= gc.end) { const y = addDaysS(t, -1), ys = gScore(gc, y), st = gStreak(gc, t), n = daysBetween(gc.start, t) + 1;
-        L.push(`${gc.name || "Goals"}, day ${n}.${y >= gc.start ? ` Yesterday you scored ${ys} of ${gc.habits.length}.` : ""}${st > 1 ? ` You're on a ${st} day streak.` : ys < gGood(gc) && y >= gc.start ? " Never miss twice. Get today back on track." : ""}`); } }
-      const ms = meetings().filter((m) => m.date === t && mEnd(m) > d).sort(sortMeet);
-      if (ms.length) { const m = ms[0], w = whoList(m);
-        L.push(`You have ${plural(ms.length, "meeting")} ${h < 12 ? "today" : "left today"}. ${isLive(m, d) ? "Happening now" : "Next up"}: ${clip(m.title)}${m.time && !isLive(m, d) ? " at " + fmtTime(mStart(m)) : ""}${w.length ? ", with " + sayList(w.slice(0, 3)) : ""}.`); }
-      else L.push(h < 12 ? "No meetings on the calendar today." : "No more meetings today.");
-      { const dk = dayKey(t), P = PLAN[dk], s = wByDate(t), bwk = blockWeek(t), ph = phaseOf(bwk);
-        if (s && s.done) L.push(`Today's ${P.name} workout is already done.`);
-        else if (dk === "rest") L.push("It's a rest day for training.");
-        else L.push(`Training today is ${P.name}${dk === "zone2" ? ", which is optional" : ""}, week ${Math.min(12, Math.max(1, bwk))}${ph === "deload" ? ", a deload week, so go lighter" : ph === "test" ? ", test week" : ""}.`); }
-      if (!over.length && !missed.length && !due.length) L.push(planned.length || topOpen.length ? "Nothing is overdue." : "Nothing overdue and nothing due today.");
-    }
-    { const nd = weekNudges(t), top = weekTop(mondayOfS(t));
-      if (h < 17 && top.length && parseYmd(t).getDay() === 1) L.splice(L.length, 0, `Your top three for the week: ${sayList(top.map(clip))}.`);
-      if (nd.some((n) => n.k === "plan")) L.push("This week isn't planned yet. Take ten minutes to give your to-dos a day.");
-      if (nd.some((n) => n.k === "review")) L.push("Your weekly review isn't done yet. Fifteen minutes: wins, slips, and your top three for next week."); }
-    if (h < 17) { const b = backupInfo(); if (b.due) L.push(b.days === null ? "You haven't saved a backup yet. Do one today." : `Your last backup was ${b.days} days ago. Save a new one today.`); }
+    const L = [`Good ${h < 12 ? "morning" : h < 17 ? "afternoon" : "evening"}. It's ${day}.`];
+    const top = top3Today().filter(isOpen);
+    const list = top.concat(todos().filter((i) => isToday(i) && !top.includes(i)).sort(sortTodos));
+    const over = list.filter(isOverdue).length;
+    if (!list.length) L.push("You have no to-dos for today.");
+    else L.push(`You have ${plural(list.length, "to-do")} today${over ? `, ${over} overdue` : ""}: ${sayList(list.slice(0, 5).map((i) => clip(i.title)))}${list.length > 5 ? `, and ${list.length - 5} more` : ""}.`);
+    const ms = meetings().filter((m) => m.date === t).concat(evMeets(t, t)).sort(sortMeet);
+    const left = ms.filter((m) => mEnd(m) > d);
+    if (!ms.length) L.push("No meetings today.");
+    else if (!left.length) L.push(ms.length === 1 ? "Your meeting today is done." : ms.length === 2 ? "Both of today's meetings are done." : `All ${ms.length} of today's meetings are done.`);
+    else L.push(`You have ${plural(left.length, "meeting")}${left.length < ms.length ? " left" : ""} today: ${sayList(left.slice(0, 5).map((m) => clip(m.title) + (isLive(m, d) ? ", happening now" : m.time ? " at " + fmtTime(mStart(m)) : "")))}${left.length > 5 ? `, and ${left.length - 5} more` : ""}.`);
     L.push("That's your briefing.");
     return L;
   }

@@ -173,6 +173,8 @@
       signOutLocal(); set({ state: "off", error: "" });
     },
     syncNow,
+    // CORE assistant: your Supabase function asks Claude (the Anthropic key stays in Supabase)
+    async ai(body) { return authed("/functions/v1/core-ai", { method: "POST", body }); },
   };
 
   db.onLocalChange(() => { if (session) { emit(); soon(); } });

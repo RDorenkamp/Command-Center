@@ -303,7 +303,7 @@
     })();
     // Order follows the day: act now → do today → how I'm trending → the world → extras
     const tonightP = tonightPanel(t);
-    return `<div class="grid home-grid">${hero}${kpis}${alerts}${now().getHours() >= 16 ? tonightP : ""}${meeting}${topPanel(mondayOfS(t))}${projPanel}${workout}${goals}${readingHomePanel(t)}${goalsBarsPanel(t)}${balance}${health}${chart}${renderMarkets()}</div>`;
+    return `<div class="grid home-grid">${hero}${kpis}${alerts}${aiHomePanel()}${now().getHours() >= 16 ? tonightP : ""}${meeting}${topPanel(mondayOfS(t))}${projPanel}${workout}${goals}${readingHomePanel(t)}${goalsBarsPanel(t)}${balance}${health}${chart}${renderMarkets()}</div>`;
   }
 
 
@@ -502,6 +502,7 @@
     if (st.kind === "sync") return drawSync(first);
     if (st.kind === "voice") return drawVoice();
     if (st.kind === "look") return drawLook();
+    if (st.kind === "ai") return drawAI();
     const t = todayS();
     const nextMon = addDaysS(t, ((8 - parseYmd(t).getDay()) % 7) || 7);
     const dueOpts = [["", "None"], [t, "Today"], [addDaysS(t, 1), "Tomorrow"], [nextMon, "Next Mon"]];
@@ -571,6 +572,7 @@
       if (act.indexOf("sy-") === 0) { syncAct(act, a); return; }
       if (act.indexOf("vo-") === 0) { voiceAct(act, a); return; }
       if (act.indexOf("lk-") === 0) { lookAct(act, a); return; }
+      if (act.indexOf("ai-") === 0) { aiSheetAct(act, a); return; }
       if (act === "close") closeSheet();
       else if (act === "open-meeting") openMeeting(sheetState.meetingId);
       else if (act === "copy") { readSheetInputs(); copyText(meetingText(meetingFields(sheetState))).then((ok) => toast(ok ? "Copied. Paste it into Claude for a recap." : "Couldn't copy on this device.")); }
@@ -602,6 +604,15 @@
     document.querySelectorAll(`#sheet-root .dchip[data-sf="${f}"]`).forEach((c) => c.setAttribute("aria-pressed", String((c.dataset.v || null) === v)));
   }
   $("#sheet-root").addEventListener("change", (e) => { if (e.target.dataset.sfi) syncDateBox(e.target); });
+  $("#sheet-root").addEventListener("change", (e) => {
+    const d = e.target.dataset || {};
+    if (d.aipick && sheetState && sheetState.kind === "ai") {
+      sheetState.pick[d.aipick] = e.target.checked;
+      const n = Object.values(sheetState.pick).filter(Boolean).length, b = $('#sheet-root [data-sact="ai-apply"]');
+      if (b) { b.disabled = !n; if (sheetState.task === "week") b.textContent = `Plan ${n} to-do${n === 1 ? "" : "s"}`; }
+    }
+    if (d.ainote && sheetState && sheetState.ai && sheetState.ai.pick) sheetState.ai.pick[Number(d.ainote)] = e.target.checked;
+  });
   $("#sheet-root").addEventListener("input", (e) => { if (e.target.dataset.sfi) syncDateBox(e.target); });
   $("#sheet-root").addEventListener("change", (e) => { if (e.target.id === "sf-who" && sheetState && sheetState.kind === "meeting") { readSheetInputs(); drawSheet(); } });
   $("#sheet-root").addEventListener("input", (e) => {
@@ -782,6 +793,7 @@
         <label class="flabel col" for="sf-notes">Notes<textarea id="sf-notes" class="field notes-in" rows="6" placeholder="What was said…&#10;AI: Send the revised quote&#10;AI @Mike: Confirm the crane date">${esc(st.notes || "")}</textarea></label>
         <p class="hint">Start a line with <b>AI:</b> and it becomes a to-do when you save. <b>AI @Mike:</b> makes it a to-do waiting on Mike.</p>
         <div id="sf-actions">${actionsPreview(st)}</div>
+        ${aiNotesBlock(st)}
         <datalist id="dl-projects">${projects().map((p) => `<option value="${esc(p)}">`).join("")}</datalist>
         <datalist id="dl-people">${people().map((p) => `<option value="${esc(p)}">`).join("")}</datalist>
         ${st.id ? `<div class="sheet-tools"><button type="button" class="btn" data-sact="copy">Copy for Claude</button><button type="button" class="btn" data-sact="repeat">Repeat next week</button></div>` : ""}
@@ -2030,6 +2042,7 @@
     }).join("");
     return `<div class="grid">${weekHead(weekRange(mon), seg)}
       <div class="tr-layout span-all"><div class="stack">
+        <button type="button" class="btn ai-btn block" data-act="ai-week">${SPARK}Plan this week with CORE</button>
         <p class="tr-p">Pick a day for each thing you'll actually do. Keep days light, since meetings take time too. Anything you don't pick stays on your to-do list.</p>
         ${topPanel(mon)}
         ${panel("To plan", pool.length + " OPEN", pool.length ? sec("Due by end of week", dueBy, "over") + sec("High priority", hi) + sec("Everything else", rest) : `<div class="empty">Everything open is planned. <button class="linkbtn" data-act="new">Add a to-do</button></div>`)}
@@ -2210,6 +2223,7 @@
           ${snaps.length ? `<ul class="sy-snaps">${snaps.map((x) => `<li><span>${esc(dayName(x.date))} ${esc(fmtShort(x.date))}<em>${x.count} items</em></span><button type="button" class="btn${st.armSnap === x.date ? " danger armed" : ""}" data-sact="sy-snap" data-d="${esc(x.date)}">${st.armSnap === x.date ? "Tap again" : "Roll back"}</button></li>`).join("")}</ul>` : `<div class="empty">The first snapshot is taken once you have some data.</div>`}
         </section>
         ${installSection()}
+        ${aiSection()}
       </div>`;
     document.body.classList.add("sheet-open");
     const f = fid ? $("#" + fid) : (st.focusCode ? $("#sy-code") : null);
@@ -2358,6 +2372,7 @@
     if (act.startsWith("cal-") && calClick(act, b)) return;
     if ((act.startsWith("proj-") || act.startsWith("ppl-") || act === "td-mode") && ppClick(act, b)) return;
     if ((act.startsWith("rd-") || act === "rp-del") && readClick(act, b)) return;
+    if (act.startsWith("ai-") && aiClick(act, b)) return;
     if (act === "toggle") toggleDone(id);
     else if (act === "star") toggleStar(id);
     else if (act === "edit") openEditor(id);
@@ -2522,6 +2537,155 @@
       }
       store.set("cc-bg", el.dataset.v); applyBg(); drawSheet();
     }
+  }
+
+  /* =========================================================
+     CORE ASSISTANT (Claude, through your own Supabase function)
+     Your Anthropic key lives in Supabase as a secret; CORE only sends your
+     sign-in and the data a question needs. Nothing runs until you tap a button.
+     ========================================================= */
+  const AI_MODELS = { opus: ["Opus 5.5", "Smartest · about 3–4¢ a question"], sonnet: ["Sonnet 5.5", "Smart and fast · about 2¢"], haiku: ["Haiku 5.5", "Quick and cheap · about 0.1¢"] };
+  let aiModel = store.get("cc-ai-model"); if (!AI_MODELS[aiModel]) aiModel = "opus";
+  const clipN = (x, n) => { x = String(x || "").trim().replace(/\s+/g, " "); return x.length > n ? x.slice(0, n - 1) + "…" : x; };
+  function aiWeekMon(fromWeek) {
+    if (fromWeek) return weekMon(planOff);
+    const t = todayS(), dow = parseYmd(t).getDay();
+    return dow === 0 || dow === 6 ? addDaysS(mondayOfS(t), 7) : mondayOfS(t); // on a weekend, plan the coming week
+  }
+  function aiData(task, opt) {
+    const t = todayS(), d = now();
+    const td = (i) => ({ id: i.id, title: i.title, due: i.due || "", planDay: i.planDay || "", priority: i.priority || "normal", project: i.project || "", area: i.area || "",
+      waitingOn: i.waitingOn || "", top3Today: i.top3 === t, afterHours: !!i.after, notes: clipN(i.notes, 160) });
+    const mtg = (from, to) => meetings().filter((m) => m.date >= from && m.date <= to).concat(evMeets(from, to)).sort(sortMeet)
+      .map((m) => ({ title: m.title, date: m.date, time: m.time || "", minutes: Number(m.mins) || 30, who: m.who || "", project: m.project || "" }));
+    const out = { now: d.toLocaleString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }), today: t };
+    if (task === "notes") {
+      const m = opt.meeting;
+      return Object.assign(out, { meeting: { title: m.title || "", date: m.date || t, who: m.who || "", project: m.project || "", agenda: m.agenda || "", notes: m.notes || "" }, knownPeople: people().slice(0, 60) });
+    }
+    out.todos = todos().filter(isOpen).sort(sortTodos).slice(0, 150).map(td);
+    out.projects = allProjects().filter((p) => p.status === "active").map((p) => ({ name: p.name, goal: p.goal, hasNextStep: !!projStats(p.name).next }));
+    const gc = GC(); if (gc && t >= gc.start && t <= gc.end) out.year31 = { day: daysBetween(gc.start, t) + 1, habitsToday: gc.habits.map((h) => ({ habit: h.t, done: !!habitOn(t, h) })) };
+    if (task === "focus") { out.meetingsToday = mtg(t, t); const P = PLAN[dayKey(t)]; out.trainingToday = P ? P.name : ""; }
+    if (task === "week") {
+      const mon = aiWeekMon(opt.fromWeek), days = weekDays(mon).filter((x) => x >= t);
+      out.planDays = days.map((x) => ({ date: x, weekday: dayName(x) }));
+      out.meetings = days.length ? mtg(days[0], days[days.length - 1]) : [];
+      out.weekTop3 = weekTop(mon);
+    }
+    return out;
+  }
+  async function aiCall(task, data) {
+    if (!navigator.onLine) throw new Error("The assistant needs internet. Try again when you're connected.");
+    const sy = window.CCSync;
+    if (!sy || !sy.status().signedIn) throw new Error("Sign in to sync first (tap the dot in the top right). The assistant uses that sign-in.");
+    try { return await sy.ai({ task, model: aiModel, data }); }
+    catch (e) {
+      if (e.status === 404) throw new Error("The assistant isn't set up in Supabase yet. Follow the setup steps, then try again.");
+      throw e;
+    }
+  }
+  function askAI(task, opt) {
+    opt = opt || {};
+    sheetState = { kind: "ai", task, loading: true, opt, pick: {} }; drawSheet(true);
+    const st = sheetState;
+    aiCall(task, aiData(task, opt)).then((r) => {
+      if (sheetState !== st) return;
+      st.loading = false; st.res = r.result || {};
+      const ids = (task === "focus" ? st.res.focus : st.res.plan) || [];
+      ids.forEach((x) => { const it = db.get(x.id); if (it && isOpen(it)) st.pick[x.id] = true; });
+      drawSheet();
+    }).catch((e) => { if (sheetState !== st) return; st.loading = false; st.err = e.message || "Something went wrong."; drawSheet(); });
+  }
+  const aiHead = (title) => `<div class="sheet-backdrop" data-sact="close"></div>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <div class="sheet-grip" aria-hidden="true"></div>
+        <div class="p-head"><h2 class="p-title" id="sheet-title">${title}</h2><button type="button" class="icon-btn" data-sact="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
+  const aiThinking = () => `<div class="ai-wait" role="status"><span class="ai-orb" aria-hidden="true"></span><span>Thinking… <span class="muted small">(${esc(AI_MODELS[aiModel][0])})</span></span></div>`;
+  function drawAI() {
+    const st = sheetState, title = st.task === "focus" ? "Today's focus" : "Plan my week";
+    let body;
+    if (st.loading) body = aiThinking();
+    else if (st.err) body = `<p class="sy-msg bad" role="alert">${esc(st.err)}</p><div class="sheet-actions"><span class="grow"></span><button type="button" class="btn" data-sact="close">Close</button><button type="button" class="btn primary" data-sact="ai-retry">Try again</button></div>`;
+    else {
+      const r = st.res, items = ((st.task === "focus" ? r.focus : r.plan) || []).map((x) => Object.assign({}, x, { it: db.get(x.id) })).filter((x) => x.it && isOpen(x.it));
+      const row = (x) => `<li><label class="ai-pick"><input type="checkbox" data-aipick="${esc(x.id)}"${st.pick[x.id] ? " checked" : ""}><span><b>${esc(x.it.title)}</b><span class="muted small">${esc(x.why || "")}</span></span></label></li>`;
+      let list = "";
+      if (st.task === "focus") list = items.length ? `<ol class="ai-list">${items.map(row).join("")}</ol>` : `<div class="empty">No to-dos to suggest.</div>`;
+      else {
+        const days = [...new Set(items.map((x) => x.day))].sort();
+        list = days.length ? days.map((d) => `<h3 class="ai-day">${esc(dayName(d))} <span class="muted small">${esc(fmtShort(d))}</span></h3><ul class="ai-list">${items.filter((x) => x.day === d).map(row).join("")}</ul>`).join("") : `<div class="empty">Nothing to plan.</div>`;
+      }
+      const n = Object.values(st.pick).filter(Boolean).length;
+      body = `<p class="ai-sum">${esc(r.summary || "")}</p>${list}
+        <p class="hint">${st.task === "focus" ? "Tick the ones you agree with. They become today's Top 3." : "Untick anything you don't want. Applying gives each ticked to-do that day."}</p>
+        <div class="sheet-actions"><button type="button" class="btn" data-sact="ai-retry">Ask again</button><span class="grow"></span>
+          <button type="button" class="btn primary" data-sact="ai-apply"${n ? "" : " disabled"}>${st.task === "focus" ? "Make these my Top 3" : `Plan ${n} to-do${n === 1 ? "" : "s"}`}</button></div>`;
+    }
+    $("#sheet-root").innerHTML = aiHead(title) + body + `</div>`;
+    document.body.classList.add("sheet-open");
+  }
+  function aiApply() {
+    const st = sheetState, t = todayS(), ids = Object.keys(st.pick).filter((k) => st.pick[k] && db.get(k));
+    if (st.task === "focus") {
+      const keep = ids.slice(0, 3), n = new Date().toISOString();
+      todos().filter((i) => i.top3 === t && !keep.includes(i.id)).forEach((i) => db.update(i.id, { top3: null }));
+      keep.forEach((id) => { const i = db.get(id); if (i.top3 !== t) db.update(id, { top3: t, top3At: n }); });
+      closeSheet(); toast(`Top 3 set: ${keep.length} to-do${keep.length === 1 ? "" : "s"}`);
+    } else {
+      const plan = (st.res.plan || []).filter((x) => ids.includes(x.id) && /^\d{4}-\d{2}-\d{2}$/.test(x.day));
+      plan.forEach((x) => db.update(x.id, { planDay: x.day }));
+      closeSheet(); toast(`Planned ${plan.length} to-do${plan.length === 1 ? "" : "s"}`, "View", () => { wkView = "plan"; store.set("cc-week-view", wkView); location.hash = "#week"; render(); });
+    }
+  }
+  function aiSheetAct(act, el) {
+    if (act === "ai-retry") askAI(sheetState.task, sheetState.opt);
+    else if (act === "ai-apply") aiApply();
+    else if (act === "ai-model") { aiModel = el.dataset.v; store.set("cc-ai-model", aiModel); drawSheet(); }
+    else if (act === "ai-notes") aiNotes();
+    else if (act === "ai-notes-add") aiNotesAdd();
+  }
+  /* Meeting notes → action items: shown inside the meeting, added as "AI:" lines (they become to-dos on Save) */
+  function aiNotes() {
+    readSheetInputs(); const st = sheetState;
+    if (!String(st.notes || "").trim()) { toast("Type or paste the meeting notes first."); return; }
+    st.ai = { loading: true }; drawSheet();
+    aiCall("notes", aiData("notes", { meeting: meetingFields(st) })).then((r) => {
+      if (sheetState !== st) return;
+      const todos = ((r.result || {}).todos || []).filter((x) => x && x.title);
+      st.ai = { res: r.result || {}, todos, pick: todos.map(() => true) }; drawSheet();
+    }).catch((e) => { if (sheetState !== st) return; st.ai = { err: e.message }; drawSheet(); });
+  }
+  function aiNotesAdd() {
+    readSheetInputs(); const st = sheetState, a = st.ai; if (!a || !a.todos) return;
+    const lines = a.todos.filter((x, k) => a.pick[k]).map((x) => (x.who ? `AI @${x.who.replace(/:/g, "")}: ` : "AI: ") + x.title.replace(/\s+/g, " ").trim());
+    if (!lines.length) { toast("Tick at least one."); return; }
+    st.notes = String(st.notes || "").replace(/\s+$/, "") + "\n\nAction items:\n" + lines.join("\n");
+    st.ai = null; drawSheet(); toast(`Added ${lines.length} to the notes. Tap Save to make them to-dos.`);
+  }
+  function aiNotesBlock(st) {
+    const a = st.ai;
+    const btn = `<button type="button" class="btn ai-btn" data-sact="ai-notes"${a && a.loading ? " disabled" : ""}>${SPARK}Find to-dos in these notes</button>`;
+    if (!a) return `<div class="ai-notes">${btn}</div>`;
+    if (a.loading) return `<div class="ai-notes">${aiThinking()}</div>`;
+    if (a.err) return `<div class="ai-notes"><p class="sy-msg bad" role="alert">${esc(a.err)}</p>${btn}</div>`;
+    return `<div class="ai-notes"><p class="ai-sum">${esc(a.res.summary || "")}</p>${a.todos.length ? `<ul class="ai-list">${a.todos.map((x, k) => `<li><label class="ai-pick"><input type="checkbox" data-ainote="${k}"${a.pick[k] ? " checked" : ""}><span><b>${esc(x.title)}</b>${x.who ? `<span class="muted small">Waiting on ${esc(x.who)}</span>` : ""}</span></label></li>`).join("")}</ul>
+      <div class="dchips"><button type="button" class="btn primary" data-sact="ai-notes-add">Add ticked to notes</button>${btn.replace("Find to-dos in these notes", "Look again")}</div>` : `<div class="empty">No action items found.</div>${btn}`}</div>`;
+  }
+  function aiSection() {
+    return `<section class="sy-sec"><div class="sy-head"><span class="flabel">Assistant</span><span class="sy-state">${esc(AI_MODELS[aiModel][0])}</span></div>
+      <p class="sy-d">Which Claude model answers. Billed to your Anthropic account each time you ask; nothing runs unless you tap an assistant button.</p>
+      <div class="ai-models">${Object.entries(AI_MODELS).map(([k, [n, d]]) => `<button type="button" class="vo-pick" data-sact="ai-model" data-v="${k}" aria-pressed="${aiModel === k}"><span class="vo-n">${n}</span><span class="vo-m">${d}</span></button>`).join("")}</div></section>`;
+  }
+  const SPARK = `<svg class="ai-spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>`;
+  function aiHomePanel() {
+    return panel("Ask CORE", esc(AI_MODELS[aiModel][0]).toUpperCase(), `<div class="ai-home"><button type="button" class="btn ai-btn" data-act="ai-focus">${SPARK}What should I focus on today?</button><button type="button" class="btn ai-btn" data-act="ai-week">${SPARK}Plan my week</button></div>`);
+  }
+  function aiClick(act) {
+    if (act === "ai-focus") askAI("focus");
+    else if (act === "ai-week") askAI("week", { fromWeek: view === "week" });
+    else return false;
+    return true;
   }
 
   /* ---------- CORE voice briefing (built-in device voice, works offline) ----------

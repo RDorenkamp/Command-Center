@@ -1050,3 +1050,14 @@ html[data-bg] .notice{background:color-mix(in srgb,var(--bg) 60%,transparent);ba
 .btn.toggle.night[aria-pressed="true"]{background:rgba(143,179,255,.18);border-color:#8fb3ff;color:#cfdcff}
 .tn-hint{margin:0 0 10px;line-height:1.45}
 .h-tonight{border-color:rgba(143,179,255,.45)}
+
+/* ---------- Reading: log past pages ---------- */
+.rp-form { display: grid; grid-template-columns: 1fr 1.4fr 0.8fr auto; gap: 8px; align-items: end; }
+.rp-l { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); min-width: 0; }
+.rp-l .field { width: 100%; min-width: 0; }
+.rp-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rp-list li { display: grid; grid-template-columns: 64px 1fr auto auto; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+.rp-d { color: var(--muted); font-size: 13px; }
+.rp-b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) { .rp-form { grid-template-columns: 1fr 1fr; } .rp-form .btn { grid-column: 1 / -1; min-height: 44px; } .rp-l:nth-child(2) { grid-column: 1 / -1; order: -1; } }
+.rp-form + .hint { margin-top: 12px; }

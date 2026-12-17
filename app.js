@@ -1586,6 +1586,39 @@
     return `<li class="rd-done"><div class="rd-top"><div class="rd-t"><b>${esc(b.title)}</b><span>${[b.author, b.pages ? b.pages + " pages" : "", b.finishedAt ? "finished " + fmtShort(ymd(new Date(b.finishedAt))) : ""].filter(Boolean).map(esc).join(" · ")}</span></div><span class="rd-stars" role="group" aria-label="Rating">${stars}</span></div>
       <label class="sr" for="rt-${esc(b.id)}">Takeaways from ${esc(b.title)}</label><textarea class="field" rows="3" id="rt-${esc(b.id)}" data-rtake="${esc(b.id)}" placeholder="Your takeaways: what will you do differently?">${esc(b.takeaways || "")}</textarea></li>`;
   }
+  /* Past pages: type in pages for an earlier day (the old apps never kept a per-day count) */
+  let pastDate = "";
+  const bDay = (iso) => iso ? ymd(new Date(iso)) : "";
+  function bookForDay(d) {
+    const all = books().filter((b) => !b.deleted);
+    return all.find((b) => bDay(b.startedAt || b.createdAt) <= d && (!b.finishedAt || bDay(b.finishedAt) >= d)) || all.find((b) => (b.status || "reading") === "reading") || all[0];
+  }
+  function pastPanel(t) {
+    const all = books().filter((b) => !b.deleted);
+    if (!all.length) return "";
+    const d = pastDate && pastDate <= t ? pastDate : addDaysS(t, -1), bk = bookForDay(d);
+    const rows = [];
+    all.forEach((b) => Object.entries(b.log || {}).forEach(([day, n]) => { if (Number(n) > 0) rows.push({ day, n: Number(n), b }); }));
+    rows.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
+    return panel("Log past pages", rows.length ? rows.length + " DAYS" : "", `
+      <form class="rp-form" id="rp-form" autocomplete="off">
+        <label class="rp-l">Day<input class="field" type="date" id="rp-date" max="${t}" value="${d}"></label>
+        <label class="rp-l">Book<select class="field" id="rp-book">${all.map((b) => `<option value="${esc(b.id)}"${bk && b.id === bk.id ? " selected" : ""}>${esc(b.title)}</option>`).join("")}</select></label>
+        <label class="rp-l">Pages<input class="field" type="number" inputmode="numeric" min="0" id="rp-n" placeholder="0" value="${bk && bk.log && bk.log[d] ? bk.log[d] : ""}"></label>
+        <button class="btn primary" type="submit">Save</button>
+      </form>
+      <p class="hint">Pick a day, type how many pages you read, tap Save. Saving again for the same day and book replaces the number. 0 clears it.</p>
+      ${rows.length ? `<ul class="rp-list">${rows.slice(0, 30).map((r) => `<li><span class="rp-d">${esc(fmtShort(r.day))}</span><span class="rp-b">${esc(r.b.title)}</span><b>${r.n} pg</b><button type="button" class="dchip" data-act="rp-del" data-id="${esc(r.b.id)}" data-d="${r.day}" aria-label="Clear ${esc(fmtShort(r.day))}">✕</button></li>`).join("")}</ul>` : `<div class="empty">No pages logged yet.</div>`}`);
+  }
+  function savePast() {
+    const d = $("#rp-date").value, bk = db.get($("#rp-book").value), n = Math.max(0, Math.round(Number($("#rp-n").value) || 0));
+    if (!d || !bk) { toast("Pick a day and a book."); return; }
+    if (d > todayS()) { toast("That day hasn't happened yet."); return; }
+    const log = Object.assign({}, bk.log || {}); if (n) log[d] = n; else delete log[d];
+    const last = Object.keys(log).sort().pop() || null;
+    pastDate = d; db.update(bk.id, { log, lastReadDay: last && (!bk.lastReadDay || last > bk.lastReadDay) ? last : bk.lastReadDay || last });
+    toast(n ? `Saved ${n} pages on ${fmtShort(d)}` : `Cleared ${fmtShort(d)}`);
+  }
   function gReading(c) {
     const t = todayS(), st = readStats(t), cur = booksBy("reading"), q = booksBy("queue"), dn = booksDone(), yr = booksDone(c.start), h = c.habits.find(isReadHabit), goal = h ? readGoal(h) : 10;
     const max = Math.max(goal, ...st.vals), chart = `<div class="rd-chart" role="img" aria-label="Pages per day, last 14 days">${st.days.map((d, i) => `<div class="rd-col${d === t ? " now" : ""}" title="${esc(fmtShort(d))}: ${st.vals[i]} pages"><i style="height:${(st.vals[i] / max) * 100}%" class="${st.vals[i] >= goal ? "ok" : ""}"></i><span>${"SMTWTFS"[parseYmd(d).getDay()]}</span></div>`).join("")}<div class="rd-goal" style="bottom:calc(${(goal / max) * 100}% * .82 + 18px)"></div></div>`;
@@ -1604,6 +1637,7 @@
           <div class="rd-fa"><button class="btn" type="submit" data-to="queue">Add to Up next</button><button class="btn primary" type="submit" data-to="reading">Start reading</button></div></form>`)}
       </div><div class="stack">
         ${panel("Pages per day", "LAST 14 DAYS", chart + `<p class="goal-note">The line is your ${goal}-page goal.</p>`)}
+        ${pastPanel(t)}
         ${panel("Finished", dn.length + "", dn.length ? `<ul class="rd-list">${dn.slice(0, showAllRead ? 99 : 5).map(doneRow).join("")}</ul>${dn.length > 5 ? `<button type="button" class="linkbtn" data-act="rd-more">${showAllRead ? "Show fewer" : "Show all " + dn.length}</button>` : ""}` : `<div class="empty">Finished books land here with your rating and takeaways.</div>`)}
       </div></div>`;
   }
@@ -1621,6 +1655,7 @@
     else if (act === "rd-start" && bk) { const others = booksBy("reading").length; db.update(bk.id, { status: "reading", startedAt: bk.startedAt || new Date().toISOString() }); toast(others ? "Started. You have " + (others + 1) + " books on the go." : "Started " + bk.title); }
     else if (act === "rd-del" && bk) { db.remove(bk.id); toast("Removed", "Undo", () => db.restore(bk.id)); }
     else if (act === "rd-rate" && bk) db.update(bk.id, { rating: Number(b.dataset.n) === bk.rating ? 0 : Number(b.dataset.n) });
+    else if (act === "rp-del" && bk) { const log = Object.assign({}, bk.log || {}), n = log[b.dataset.d]; delete log[b.dataset.d]; db.update(bk.id, { log }); toast("Cleared " + fmtShort(b.dataset.d), "Undo", () => { const k = db.get(bk.id), l2 = Object.assign({}, k.log || {}); l2[b.dataset.d] = n; db.update(bk.id, { log: l2 }); }); }
     else if (act === "rd-more") { showAllRead = !showAllRead; render(); }
     else if (act === "rd-open") { gView = "read"; store.set("cc-goal-view", gView); if (view !== "goals") location.hash = "#goals"; else render(); window.scrollTo(0, 0); }
     else return false;
@@ -2322,7 +2357,7 @@
     if (act.startsWith("note-") && noteClick(act, b)) return;
     if (act.startsWith("cal-") && calClick(act, b)) return;
     if ((act.startsWith("proj-") || act.startsWith("ppl-") || act === "td-mode") && ppClick(act, b)) return;
-    if (act.startsWith("rd-") && readClick(act, b)) return;
+    if ((act.startsWith("rd-") || act === "rp-del") && readClick(act, b)) return;
     if (act === "toggle") toggleDone(id);
     else if (act === "star") toggleStar(id);
     else if (act === "edit") openEditor(id);
@@ -2358,6 +2393,7 @@
       const to = (e.submitter && e.submitter.dataset.to) || "queue", n = new Date().toISOString();
       db.add({ kind: "book", title, author: $("#rd-author").value.trim(), pages: Math.max(0, Math.round(Number($("#rd-pages").value) || 0)), page: 0, status: to, area: "personal", startedAt: to === "reading" ? n : null, log: {} });
       toast(to === "reading" ? "Started " + title : "Added to Up next"); return; }
+    if (e.target.id === "rp-form") { e.preventDefault(); savePast(); return; }
     if (e.target.id === "np-form") { e.preventDefault(); const n = $("#np-name").value.trim().replace(/\s+/g, " "), g = $("#np-goal").value.trim(); if (!n) { toast("Give the project a name."); return; }
       if (allProjects().some((p) => nk(p.name) === nk(n))) { toast("That project already exists."); return; }
       saveProj(n, { goal: g }); projOpen = n; render(); toast("Project added. Now add its next step."); const q = $("#pq-text"); if (q) q.focus(); return; }
@@ -2370,6 +2406,8 @@
     e.preventDefault(); const inp = $("#qa-text"); quickAdd(inp.value); inp.value = ""; inp.focus();
   });
   $("#view").addEventListener("change", (e) => {
+    if (e.target.id === "rp-date" && e.target.value) { pastDate = e.target.value; const bk = bookForDay(pastDate), sel = $("#rp-book"); if (bk && sel) sel.value = bk.id; const k = db.get(sel ? sel.value : ""); $("#rp-n").value = k && k.log && k.log[pastDate] ? k.log[pastDate] : ""; }
+    if (e.target.id === "rp-book") { const k = db.get(e.target.value), d = $("#rp-date").value; $("#rp-n").value = k && k.log && k.log[d] ? k.log[d] : ""; }
     if (e.target.id === "proj-filter") { projFilter = e.target.value; render(); }
     if (e.target.id === "note-proj") { noteProj = e.target.value; render(); }
     if (e.target.id === "ics-file" && e.target.files && e.target.files[0]) { importIcs(e.target.files[0]); e.target.value = ""; }

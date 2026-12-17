@@ -9,7 +9,7 @@
   const KEY = "cc-data-v1";
   const SNAP_KEY = "cc-snaps";
   const OLD = "2000-01-01T00:00:00.000Z";
-  const TITLED = { todo: 1, meeting: 1, note: 1 };
+  const TITLED = { todo: 1, meeting: 1, note: 1, book: 1 };
   const NATURAL = { gday: "date", gweek: "sun", gmetric: "key", gtask: "tid", workout: "date", review: "week", project: "name", calfile: "name" };
   const listeners = [], localListeners = [];
   // dirty / dirtyMeta: changes made on this device that the cloud hasn't confirmed yet
@@ -123,7 +123,14 @@
         // A to-do, meeting or note you already typed in by hand (same title, same day for meetings): don't add it twice
         if (!find(x.id) && TITLED[x.kind] && !x.deleted) {
           const t = String(x.title || "").trim().toLowerCase();
-          if (t && state.items.some((i) => i.kind === x.kind && !i.deleted && String(i.title || "").trim().toLowerCase() === t && (x.kind !== "meeting" || i.date === x.date))) return;
+          const tw = t && state.items.find((i) => i.kind === x.kind && !i.deleted && String(i.title || "").trim().toLowerCase() === t && (x.kind !== "meeting" || i.date === x.date));
+          // Same book typed in by hand but not finished here: take the finished copy's status, rating and takeaways
+          if (tw && x.kind === "book" && x.status === "done" && tw.status !== "done") {
+            ["status", "page", "pages", "rating", "finishedAt", "author"].forEach((k) => { if (x[k] != null && x[k] !== "") tw[k] = x[k]; });
+            if (!String(tw.takeaways || "").trim()) tw.takeaways = x.takeaways || "";
+            tw.updatedAt = nowIso(); state.dirty[tw.id] = 1; n++; return;
+          }
+          if (tw) return;
         }
         const it = find(x.id);
         // A goals day logged in both places: keep both (a habit counts if either has it, higher counter, both notes)

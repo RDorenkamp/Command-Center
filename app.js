@@ -298,8 +298,13 @@
       const act = allProjects().filter((p) => p.status === "active"); if (!act.length) return "";
       const rows = act.map((p) => ({ p, n: projStats(p.name).next })).sort((a, b) => (a.n ? 1 : 0) - (b.n ? 1 : 0) || a.p.name.localeCompare(b.p.name));
       const stuck = rows.filter((x) => !x.n).length;
-      return panel("Projects", act.length + " ACTIVE" + (stuck ? ` · <span class="bad">${stuck} STUCK</span>` : ""), `<ul class="h-proj">${rows.slice(0, 6).map(({ p, n }) =>
-        `<li><button type="button" class="linkish" data-act="proj-open" data-name="${esc(p.name)}"><b>${esc(p.name)}</b><span class="${n ? "" : "bad"}">${n ? "Next: " + esc(n.title) : "No next step. Add one."}</span></button></li>`).join("")}</ul>${rows.length > 6 ? `<button type="button" class="p-link linkbtn" data-act="td-mode" data-m="projects">All ${rows.length} projects</button>` : ""}`);
+      const li = ({ p, n }) => `<li><button type="button" class="linkish" data-act="proj-open" data-name="${esc(p.name)}"><b>${esc(p.name)}</b><span class="${n ? "" : "bad"}">${n ? "Next: " + esc(n.title) : "No next step. Add one."}</span></button></li>`;
+      const work = rows.filter((x) => x.p.area !== "personal"), pers = rows.filter((x) => x.p.area === "personal");
+      const shown = Math.min(work.length, 6) + Math.min(pers.length, 4);
+      return panel("Projects", act.length + " ACTIVE" + (stuck ? ` · <span class="bad">${stuck} STUCK</span>` : ""),
+        (work.length ? `${pers.length ? `<div class="area-line">Work <span>${work.length}</span></div>` : ""}<ul class="h-proj">${work.slice(0, 6).map(li).join("")}</ul>` : "") +
+        (pers.length ? `<div class="area-line">Personal <span>${pers.length}</span></div><ul class="h-proj">${pers.slice(0, 4).map(li).join("")}</ul>` : "") +
+        (rows.length > shown ? `<button type="button" class="p-link linkbtn" data-act="td-mode" data-m="projects">All ${rows.length} projects</button>` : ""));
     })();
     // Order follows the day: act now → do today → how I'm trending → the world → extras
     const tonightP = tonightPanel(t);
@@ -437,7 +442,9 @@
         <button class="btn primary" type="submit" aria-label="Add">Add</button>
       </form>
       <div class="filters" role="group" aria-label="Show">${fchip("today", "Today")}${fchip("upcoming", "Upcoming")}${fchip("tonight", MOON + "Tonight")}${fchip("waiting", "Waiting")}${fchip("all", "All open")}${fchip("done", "Done")}</div>
-      ${projs.length ? `<div class="proj-filter"><label for="proj-filter">Project</label><select id="proj-filter" class="field small"><option value="">All projects</option>${projs.map((p) => `<option${p === projFilter ? " selected" : ""}>${esc(p)}</option>`).join("")}</select></div>` : ""}
+      ${projs.length ? `<div class="proj-filter"><label for="proj-filter">Project</label><select id="proj-filter" class="field small"><option value="">All projects</option>${(() => { const ar = new Map(allProjects().map((x) => [x.name, x.area])), opt = (p) => `<option${p === projFilter ? " selected" : ""}>${esc(p)}</option>`;
+        const w = projs.filter((p) => ar.get(p) !== "personal"), pe = projs.filter((p) => ar.get(p) === "personal");
+        return w.length && pe.length ? `<optgroup label="Work">${w.map(opt).join("")}</optgroup><optgroup label="Personal">${pe.map(opt).join("")}</optgroup>` : projs.map(opt).join(""); })()}</select></div>` : ""}
       ${body}
     </section>`;
   }
@@ -1748,7 +1755,9 @@
         <label class="sr" for="np-goal">Goal</label><input id="np-goal" class="field" placeholder="Goal in one line (optional)">
         <button class="btn primary" type="submit">Add</button></form>
       <p class="tr-p">Every active project should always have a next step, an open to-do of yours. Projects without one are flagged.</p>
-      ${act.length ? `<div class="pcards">${act.map(pcard).join("")}</div>` : `<div class="empty">No active projects. Add one above, or type a project name on any to-do.</div>`}
+      ${act.length ? (() => { const work = act.filter((p) => p.area !== "personal"), pers = act.filter((p) => p.area === "personal"), both = work.length && pers.length;
+        return (work.length ? `${both ? `<div class="area-line">Work <span>${work.length}</span></div>` : ""}<div class="pcards">${work.map(pcard).join("")}</div>` : "") +
+          (pers.length ? `${both || scope === "all" ? `<div class="area-line">Personal <span>${pers.length}</span></div>` : ""}<div class="pcards">${pers.map(pcard).join("")}</div>` : ""); })() : `<div class="empty">No active projects. Add one above, or type a project name on any to-do.</div>`}
       ${grp("On hold", hold, showHold, "proj-showhold")}${grp("Done", dn, showProjDone, "proj-showdone")}
     </section>`;
   }

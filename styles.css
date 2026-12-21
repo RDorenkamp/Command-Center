@@ -1103,3 +1103,9 @@ html[data-bg] .notice{background:color-mix(in srgb,var(--bg) 60%,transparent);ba
 .c-form .btn { min-height: 44px; }
 .c-open { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: rgba(0,0,0,.25); color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
 .c-open .ai-spark { color: var(--accent, #ff8a3d); }
+
+/* Work / Personal divider in project lists */
+.area-line { display: flex; align-items: center; gap: 10px; margin: 14px 0 4px; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent, #ff8a3d); }
+.area-line span { color: var(--muted); letter-spacing: .04em; }
+.area-line::after { content: ""; flex: 1; height: 1px; background: var(--line-strong); }
+.panel .area-line:first-child, .p-head + .area-line { margin-top: 4px; }

@@ -1109,3 +1109,5 @@ html[data-bg] .notice{background:color-mix(in srgb,var(--bg) 60%,transparent);ba
 .area-line span { color: var(--muted); letter-spacing: .04em; }
 .area-line::after { content: ""; flex: 1; height: 1px; background: var(--line-strong); }
 .panel .area-line:first-child, .p-head + .area-line { margin-top: 4px; }
+.area-line.sm { margin: 8px 0 2px; font-size: 11px; }
+.tgroup .area-line.sm:first-of-type { margin-top: 2px; }

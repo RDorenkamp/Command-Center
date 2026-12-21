@@ -389,7 +389,14 @@
       ${opts.after || ""}
     </li>`;
   }
-  const group = (label, list, cls) => list.length ? `<div class="tgroup ${cls || ""}"><h3 class="tg-label">${label} <span class="n">${list.length}</span></h3><ul class="todo-list">${list.map((i) => todoRow(i)).join("")}</ul></div>` : "";
+  // In "All", each group lists work to-dos first, then a Personal line and the personal ones
+  const areaSplit = (list, row) => {
+    const ul = (arr) => `<ul class="todo-list">${arr.map(row).join("")}</ul>`;
+    const w = list.filter((i) => i.area !== "personal"), pe = list.filter((i) => i.area === "personal");
+    if (scope !== "all" || !w.length || !pe.length) return ul(list);
+    return `<div class="area-line sm">Work <span>${w.length}</span></div>${ul(w)}<div class="area-line sm">Personal <span>${pe.length}</span></div>${ul(pe)}`;
+  };
+  const group = (label, list, cls) => list.length ? `<div class="tgroup ${cls || ""}"><h3 class="tg-label">${label} <span class="n">${list.length}</span></h3>${areaSplit(list, (i) => todoRow(i))}</div>` : "";
 
   function renderTodos() {
     if (todoMode === "projects") return renderProjectsView();

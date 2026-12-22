@@ -1857,12 +1857,77 @@
         <div class="seg" role="group" aria-label="Work or personal">${["work", "personal"].map((k) => `<button type="button" data-act="note-area" data-a="${k}" aria-pressed="${(n.area || "work") === k}">${AREAS[k]}</button>`).join("")}</div></div>
       <datalist id="dl-nproj">${allProjects().map((p) => `<option value="${esc(p.name)}">`).join("")}</datalist>
       <label class="sr" for="ne-body">Note</label><textarea id="ne-body" class="field ne-body" data-nf="body" placeholder="Write here…">${esc(n.body || "")}</textarea>
+      <div id="nt-wrap">${noteTodoPanel(n)}</div>
       <div class="sheet-actions"><button type="button" class="btn danger" data-act="note-del" data-id="${esc(n.id)}">Delete note</button><span class="grow"></span>${n.project ? `<button type="button" class="btn" data-act="proj-open" data-name="${esc(n.project)}">Open ${esc(n.project)}</button>` : ""}<button type="button" class="btn primary" data-act="note-back">Done</button></div></section></div>`;
+  }
+  /* Note → to-dos: tick lines of the note (or CORE's suggestions) and they become to-dos linked to the note */
+  let noteTd = null; // { id, open, ai: { loading|err|items }, pick: {key: bool} }
+  const ntKey = (x) => String(x).toLowerCase().replace(/\s+/g, " ").trim();
+  function noteLines(body) {
+    const out = [], seen = new Set();
+    String(body || "").split(/\r?\n/).forEach((line) => {
+      const m = line.match(AI_RE); let text, who = "", flag = false;
+      if (m) { text = m[3]; who = (m[1] || m[2] || "").trim(); flag = true; }
+      else {
+        flag = /^\s*(?:[-*•]\s*)?(\[\s?\]|todo\b|to do\b)/i.test(line);
+        text = line.replace(/^\s*(?:[-*•]|\d+[.)])?\s*(?:\[\s?\]\s*)?(?:(?:todo|to do)\s*[:\-]\s*)?/i, "").trim();
+      }
+      if (!text || text.length < 3 || text.length > 200 || /:$/.test(text)) return;
+      const key = ntKey(text); if (seen.has(key)) return; seen.add(key);
+      out.push({ key, text, who, flag });
+    });
+    return out;
+  }
+  function noteTodoPanel(n) {
+    if (!noteTd || noteTd.id !== n.id || !noteTd.open) return `<div class="nt-bar"><button type="button" class="btn" data-act="nt-open">${CHECK}Make to-dos from this note</button></div>`;
+    const made = n.actions || {}, a = noteTd.ai || {};
+    const items = (a.items || []).map((x) => ({ key: ntKey(x.title), text: x.title, who: x.who || "", ai: true })).concat(noteLines(n.body).map((x) => Object.assign(x, { ai: false })));
+    const seen = new Set(), list = items.filter((x) => (seen.has(x.key) ? false : (seen.add(x.key), true)));
+    noteTd.items = list; noteTd.seen = noteTd.seen || {};
+    list.forEach((x) => { if (!noteTd.seen[x.key]) { noteTd.seen[x.key] = 1; if (x.flag) noteTd.pick[x.key] = true; } });
+    const row = (x) => { const td = made[x.key] && db.get(made[x.key]), done = !!td;
+      return `<li><label class="ai-pick${done ? " nt-made" : ""}"><input type="checkbox" data-ntpick="${esc(x.key)}"${done ? " checked disabled" : noteTd.pick[x.key] ? " checked" : ""}><span><b>${esc(x.text)}</b><span class="muted small">${[x.who ? "Waiting on " + esc(x.who) : "", x.ai ? "Suggested by CORE" : "", done ? (isOpen(td) ? "Already in to-dos" : "Done") : ""].filter(Boolean).join(" · ")}</span></span></label></li>`; };
+    const n2 = list.filter((x) => noteTd.pick[x.key] && !(made[x.key] && db.get(made[x.key]))).length;
+    return `<div class="nt-panel"><div class="nt-head"><b>Make to-dos</b><button type="button" class="linkbtn" data-act="nt-close">Close</button></div>
+      <p class="muted small">Tick the lines that should be to-dos. Lines starting with <b>AI:</b>, <b>TODO</b> or <b>[ ]</b> are ticked for you.</p>
+      ${list.length ? `<ul class="ai-list">${list.map(row).join("")}</ul>` : `<div class="empty">Write some lines in the note first.</div>`}
+      ${a.loading ? aiThinking() : a.err ? `<p class="sy-msg bad" role="alert">${esc(a.err)}</p>` : ""}
+      <div class="nt-actions"><button type="button" class="btn ai-btn" data-act="nt-ai"${a.loading ? " disabled" : ""}>${SPARK}Find to-dos with CORE</button><span class="grow"></span>
+        <button type="button" class="btn primary" data-act="nt-make"${n2 ? "" : " disabled"}>${n2 ? `Add ${n2} to-do${n2 === 1 ? "" : "s"}` : "Add to-dos"}</button></div>
+      <p class="muted small">They go on today's list${n.project ? ` in <b>${esc(n.project)}</b>` : ""}. Ones for someone else go under Waiting.</p></div>`;
+  }
+  function noteTdClick(act) {
+    const n = noteOpen && db.get(noteOpen); if (!n) return false;
+    if (act === "nt-open") { noteTd = { id: n.id, open: true, ai: null, pick: {} }; noteLines(n.body).forEach((x) => { if (x.flag) noteTd.pick[x.key] = true; }); render(); }
+    else if (act === "nt-close") { noteTd = null; render(); }
+    else if (act === "nt-ai") {
+      if (!String(n.body || "").trim()) { toast("Write the note first."); return true; }
+      const st = noteTd; st.ai = { loading: true }; render();
+      aiCall("notes", aiData("notes", { meeting: { title: n.title || "Note", date: todayS(), who: "", project: n.project || "", agenda: "", notes: n.body } })).then((r) => {
+        const items = ((r.result || {}).todos || []).filter((x) => x && x.title);
+        st.ai = { items }; items.forEach((x) => { st.pick[ntKey(x.title)] = true; });
+        if (!items.length) toast("CORE didn't find any to-dos in this note.");
+      }).catch((e) => { st.ai = { err: e.message }; }).finally(() => { if (noteTd === st) render(); });
+    }
+    else if (act === "nt-make") {
+      const made = Object.assign({}, n.actions || {}), t = todayS(); let k = 0;
+      (noteTd.items || []).forEach((x) => {
+        if (!noteTd.pick[x.key] || (made[x.key] && db.get(made[x.key]))) return;
+        const td = db.add({ kind: "todo", title: x.text.charAt(0).toUpperCase() + x.text.slice(1), status: "open", priority: "normal", area: n.area || "work", project: n.project || "",
+          waitingOn: x.who || "", planDay: x.who ? null : t, due: null, top3: null, noteId: n.id, notes: `From note: ${n.title || "Untitled"}` });
+        made[x.key] = td.id; k++;
+      });
+      db.update(n.id, { actions: made }); render();
+      toast(`${k} to-do${k === 1 ? "" : "s"} added`, "View", () => { todoMode = "list"; store.set("cc-todo-mode", todoMode); todoFilter = "today"; noteOpen = null; render(); window.scrollTo(0, 0); });
+    }
+    else return false;
+    return true;
   }
   function noteInput(el) {
     if (el.id === "note-q") { noteQ = el.value; const pos = el.selectionStart; render(); const q = $("#note-q"); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (e) {} } return; }
     const n = noteOpen && db.get(noteOpen); if (!n) return;
     quietly(() => db.update(n.id, { [el.dataset.nf]: el.dataset.nf === "project" ? el.value.trim() : el.value }));
+    if (el.dataset.nf === "body" && noteTd && noteTd.open) { const w = $("#nt-wrap"); if (w) w.innerHTML = noteTodoPanel(db.get(n.id)); }
   }
   function noteClick(act, b) {
     if (act === "note-open") { noteOpen = b.dataset.id; todoMode = "notes"; store.set("cc-todo-mode", todoMode); if (location.hash !== "#todos") location.hash = "#todos"; render(); window.scrollTo(0, 0); }
@@ -2384,6 +2449,7 @@
     if (act.startsWith("g-") && gClick(act, b)) return;
     if ((act.startsWith("wk-") || act === "wplan") && weekClick(act, b)) return;
     if (act.startsWith("note-") && noteClick(act, b)) return;
+    if (act.startsWith("nt-") && noteTdClick(act)) return;
     if (act.startsWith("cal-") && calClick(act, b)) return;
     if ((act.startsWith("proj-") || act.startsWith("ppl-") || act === "td-mode") && ppClick(act, b)) return;
     if ((act.startsWith("rd-") || act === "rp-del") && readClick(act, b)) return;
@@ -2436,6 +2502,7 @@
     e.preventDefault(); const inp = $("#qa-text"); quickAdd(inp.value); inp.value = ""; inp.focus();
   });
   $("#view").addEventListener("change", (e) => {
+    if (e.target.dataset && e.target.dataset.ntpick != null && noteTd) { noteTd.pick[e.target.dataset.ntpick] = e.target.checked; const n = db.get(noteOpen), w = $("#nt-wrap"); if (n && w) w.innerHTML = noteTodoPanel(n); }
     if (e.target.id === "rp-date" && e.target.value) { pastDate = e.target.value; const bk = bookForDay(pastDate), sel = $("#rp-book"); if (bk && sel) sel.value = bk.id; const k = db.get(sel ? sel.value : ""); $("#rp-n").value = k && k.log && k.log[pastDate] ? k.log[pastDate] : ""; }
     if (e.target.id === "rp-book") { const k = db.get(e.target.value), d = $("#rp-date").value; $("#rp-n").value = k && k.log && k.log[d] ? k.log[d] : ""; }
     if (e.target.id === "proj-filter") { projFilter = e.target.value; render(); }

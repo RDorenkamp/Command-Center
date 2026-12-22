@@ -1111,3 +1111,14 @@ html[data-bg] .notice{background:color-mix(in srgb,var(--bg) 60%,transparent);ba
 .panel .area-line:first-child, .p-head + .area-line { margin-top: 4px; }
 .area-line.sm { margin: 8px 0 2px; font-size: 11px; }
 .tgroup .area-line.sm:first-of-type { margin-top: 2px; }
+
+/* Note → to-dos */
+.nt-bar { margin: 10px 0 4px; }
+.nt-bar .btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.nt-bar .btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
+.nt-panel { margin: 12px 0 6px; padding: 12px; border: 1px solid var(--line-strong); border-radius: 14px; background: rgba(0,0,0,.2); }
+.nt-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.nt-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+.nt-actions .btn { min-height: 44px; }
+.ai-pick.nt-made { opacity: .6; }
+@media (max-width: 640px) { .nt-actions .btn { flex: 1 1 100%; } .nt-actions .grow { display: none; } }
